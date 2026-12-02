@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <meta name="theme-color" content="#1b3a2f">
 <title>Palaruan Branch</title>
-<!-- APP_VERSION_MARK: v2026.12.02-L340 -->
+<!-- APP_VERSION_MARK: v2026.12.02-L342 -->
 <!--
   PALARUAN BRANCH APP — isang file, lahat ng branch.
 
@@ -21,7 +21,7 @@
 :root{
   --bg:#f4f1ea; --card:#fff; --ink:#1d2721; --ink-soft:#6b7a70;
   --line:#e3ded2; --brand:#1b3a2f; --accent:#c8752b;
-  --ok:#2f7d51; --warn:#b8791f; --bad:#b4452f;
+  --ok:#2f7d51; --warn:#b8791f; --bad:#C25E14;   /* L341 — orange: walang humaharang sa logout dito */
 }
 *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0}
@@ -80,10 +80,10 @@ button.sm{padding:9px 10px;font-size:13px;width:auto}
 .pill{display:inline-block;font-size:10px;padding:2px 7px;border-radius:99px;
   background:var(--line);color:var(--ink-soft);letter-spacing:.3px}
 .pill.ok{background:#dcf0e4;color:var(--ok)}
-.pill.bad{background:#f7ddd7;color:var(--bad)}
+.pill.bad{background:#FBE3CF;color:var(--bad)}
 .pill.warn{background:#fbeed5;color:var(--warn)}
 .note{border-left:3px solid var(--warn);background:#fdf6e7;padding:10px;border-radius:0 8px 8px 0;font-size:13px;line-height:1.5}
-.note.bad{border-color:var(--bad);background:#fbeae5}
+.note.bad{border-color:var(--bad);background:#FDF0E4}
 .note.ok{border-color:var(--ok);background:#e6f3ea}
 .qty{display:flex;align-items:center;gap:6px}
 .qty button{width:38px;padding:8px 0;font-size:18px;line-height:1}
@@ -110,7 +110,7 @@ button.sm{padding:9px 10px;font-size:13px;width:auto}
    KONEKSYON — isang address lamang. Walang susi ng database dito.
    ============================================================ */
 const API = 'https://bipeeundccfcntgzwkkk.supabase.co/functions/v1/branch';
-const APP_VERSION = 'v2026.12.02-L340';
+const APP_VERSION = 'v2026.12.02-L342';
 
 const LS = {
   get(k, d){ try{ const v=localStorage.getItem('blv_'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
@@ -207,7 +207,14 @@ let countNote      = '';                    // tala ng nagbilang
 let countResult    = null;                  // pagkakaiba, ipinapakita PAGKATAPOS isumite
 let balikDraft     = {};
 let rcvDraft       = {};
-let carryMode      = null;                  // null | 'balik' | 'rcv:<id>'
+let carryMode      = null;                  // null | 'balik' | 'rcv:<id>' | 'dlv' | 'proc'
+// L342 — DELIVERY MULA SA SUPPLIER AT PROSESO SA BRANCH. Owner (Dis 2):
+// "magrereceive na sila ng supplies from supplier ... they will process stocks
+// as well". Ang stock ng BRANCH ang gumagalaw; si Manager ang susuri, si Owner
+// ang mag-aapruba, at ang presyo ay sa MAIN APP inilalagay.
+let recvData       = null;                  // {ings, deliveries, processing}
+let recvPick       = null;                  // napiling ingredient id
+let recvQ          = '';                    // hinahanap
 // LOGBOOK. Ang talang hindi pa naipapadala ay nasa `queue` — kaya ang
 // nakikita ay PINAGSAMA: ang galing sa server, at ang nasa pila pa.
 let logRows        = null;                  // galing sa server
@@ -363,6 +370,8 @@ async function syncQueue(silent){
     else if(item.kind==='carry') res = await call('carry', {carry:item.payload});
     else if(item.kind==='item')  res = await call('item',  {item:item.payload});
     else if(item.kind==='log')   res = await call('log_put', {entry:item.payload});
+    else if(item.kind==='dlv')   res = await call('delivery_put', {item:item.payload});   // L342
+    else if(item.kind==='proc')  res = await call('process_put',  {item:item.payload});   // L342
     // Ang litrato ng task — malaki ito, kaya isa-isa, at may mas mahabang
     // hintay bago sumuko.
     else if(item.kind==='taskphoto') res = await call('task_set', item.payload, {timeout:60000});
@@ -375,6 +384,16 @@ async function syncQueue(silent){
         // Tinanggihan ng server — hindi ito maaayos ng pag-uulit.
         console.error('itinapon ng server', item, res);
         toast('May hindi tinanggap: '+((res&&res.reason)||'?'), 5000);
+      }
+      // L342 — ang delivery/proseso na tinanggihan ay dapat malaman agad.
+      else if((item.kind==='dlv'||item.kind==='proc') && res && Array.isArray(res.results)){
+        const r1=res.results.find(r=>r && r.ok===false);
+        // Patay na session: HUWAG itapon — ipapadala ulit pagkapasok muli.
+        if(r1 && /^(no_session|expired|revoked)$/.test(String(r1.code||''))){
+          left.push(item);
+          toast('Mag-login ulit para maipadala ang delivery/proseso.', 6000);
+        }
+        else toast('Hindi tinanggap: '+((r1&&r1.reason)||'?'), 6000);
       }
     }
   }
@@ -491,6 +510,11 @@ async function loadBalikList(){
 async function loadCountList(){
   const r = await call('count_list', {});
   if(r && r.ok && Array.isArray(r.rows)) countList=r.rows;
+  else toast((r&&r.reason)||'Hindi makuha ang listahan. Kailangan ng signal.', 4500);
+}
+async function loadRecv(){
+  const r = await call('recv_list', {});
+  if(r && r.ok){ recvData=r; render(); }
   else toast((r&&r.reason)||'Hindi makuha ang listahan. Kailangan ng signal.', 4500);
 }
 async function loadWho(){
@@ -872,8 +896,82 @@ function viewCashItems(){
 /* ============================================================
    DALA AT BALIK
    ============================================================ */
+// L342 — ang listahan ng mahahanap. Hiwalay sa render() para hindi mawala
+// ang keyboard habang nagta-type.
+function recvResults(kind){
+  const R=recvData||{};
+  const q=recvQ.trim().toLowerCase();
+  let L=(R.ings||[]).filter(i=>kind==='proc' ? i.proc : true);
+  if(q) L=L.filter(i=>String(i.name||'').toLowerCase().includes(q));
+  else if(kind==='dlv') return '<p class="hint">I-type ang pangalan ng dumating.</p>';
+  if(!L.length) return '<p class="hint">Walang tugma.</p>';
+  return L.slice(0,30).map(i=>`<div class="line" style="align-items:center">
+      <span style="flex:1; min-width:0">${esc(i.name)}<br><span class="hint">${esc(i.unit||'')}${kind==='proc'&&i.out_name?' → '+esc(i.out_name):''}</span></span>
+      <button class="sm" data-rvpick="${esc(i.id)}">Piliin</button></div>`).join('');
+}
+function recvStatus(st){
+  return st==='approved' ? '<span class="pill ok">aprobado</span>'
+       : st==='rejected' ? '<span class="pill bad">tinanggihan</span>'
+       : '<span class="pill warn">hintay sa tsek</span>';
+}
+function viewRecv(kind){
+  const R=recvData;
+  const title = kind==='dlv' ? '🚚 Delivery mula sa supplier' : '🔪 Proseso ng stock';
+  if(!R) return `<div class="card"><h2>${title}</h2><p class="hint">Kinukuha ang listahan…</p>
+    <div class="sp"></div><button class="ghost" id="rv-back">Bumalik</button></div>`;
+  const ing = recvPick ? (R.ings||[]).find(i=>i.id===recvPick) : null;
+  const naka = queue.filter(x=>x.kind===kind).length;
+  let form;
+  if(!ing){
+    form = `<p class="hint">${kind==='dlv'
+        ? 'Itala ang <b>dumating mula sa supplier</b> dito sa '+esc(branchName())+'. Madadagdag ito sa stock ng branch.'
+        : 'Itala ang <b>hilaw na pinroseso</b>. Mababawas ang hilaw at madadagdag ang nagawa sa stock ng branch.'}</p>
+      <input id="rv-q" placeholder="🔍 Hanapin ang sangkap" value="${esc(recvQ)}" autocomplete="off">
+      <div id="rv-res">${recvResults(kind)}</div>`;
+  } else if(kind==='dlv'){
+    form = `<div class="line"><span><b>${esc(ing.name)}</b><br><span class="hint">${esc(ing.unit||'')}</span></span>
+        <button class="sm ghost" id="rv-unpick">Palitan</button></div>
+      <label>Dami na dumating (${esc(ing.unit||'')})</label>
+      <input id="rv-qty" inputmode="decimal" placeholder="0" autocomplete="off">
+      <label>Supplier</label>
+      <input id="rv-sup" placeholder="hal. pangalan ng supplier" autocomplete="off">
+      <label>Tala (opsyonal)</label>
+      <input id="rv-note" placeholder="hal. may sira, kulang" autocomplete="off">
+      <div class="sp"></div>
+      <button id="rv-save">Itala ang delivery</button>
+      <p class="hint" style="margin-top:8px">Ang presyo ay ilalagay ni Manager o Owner sa main app.</p>`;
+  } else {
+    form = `<div class="line"><span><b>${esc(ing.name)}</b> → <b>${esc(ing.out_name||'?')}</b></span>
+        <button class="sm ghost" id="rv-unpick">Palitan</button></div>
+      <label>Hilaw na ginamit (${esc(ing.unit||'')})</label>
+      <input id="rv-in" inputmode="decimal" placeholder="0" autocomplete="off">
+      <label>Nagawang ${esc(ing.out_name||'')} (${esc(ing.out_unit||'')})</label>
+      <input id="rv-out" inputmode="decimal" placeholder="0" autocomplete="off">
+      <label>Tala (opsyonal)</label>
+      <input id="rv-note" placeholder="hal. maraming taba" autocomplete="off">
+      <div class="sp"></div>
+      <button id="rv-save">Itala ang proseso</button>`;
+  }
+  const hist = kind==='dlv' ? (R.deliveries||[]) : (R.processing||[]);
+  return `<div class="card"><h2>${title}</h2>
+    ${naka?`<p class="hint"><b>${naka}</b> ang naghihintay ng signal para maipadala.</p>`:''}
+    ${form}
+    <div class="sp"></div>
+    <button class="ghost" id="rv-back">Bumalik</button>
+  </div>
+  <div class="card"><h2>Nakaraang 7 araw</h2>
+    ${hist.length ? hist.map(h=>`<div class="line">
+        <span style="flex:1; min-width:0">${kind==='dlv'
+          ? `<b>${esc(h.name||'?')}</b> — ${h.qty} ${esc(h.unit||'')}${h.supplier?'<br><span class="hint">'+esc(h.supplier)+'</span>':''}`
+          : `<b>${esc(h.in_name||'?')}</b> ${h.in_qty} ${esc(h.in_unit||'')} → ${esc(h.out_name||'?')} ${h.out_qty} ${esc(h.out_unit||'')}`}
+          <br><span class="hint">${esc(h.oras||'')} · ${esc(h.by||'')}</span></span>
+        <span>${recvStatus(h.status)}</span></div>`).join('')
+      : '<p class="hint">Wala pa.</p>'}
+  </div>`;
+}
 function viewCarry(){
   const st = dayState || {};
+  if(carryMode==='dlv' || carryMode==='proc') return viewRecv(carryMode);
   const pend = pendingCarries || [];
   const bl   = balikList || [];
 
@@ -984,6 +1082,10 @@ function viewCarry(){
     <button ${st.carry_back_done?'disabled':''} id="cr-balik">↩️ BALIK — ang naiuwi</button>
     <div class="sp"></div>
     <button class="ghost" id="cr-count">🔢 Bilangin ang hawak namin</button>
+    <div class="sp"></div>
+    <button class="ghost" id="cr-dlv">🚚 Delivery mula sa supplier</button>
+    <div class="sp"></div>
+    <button class="ghost" id="cr-proc">🔪 Proseso ng stock</button>
     <p class="hint" style="margin-top:10px">Ang <b>nagamit</b> ay ang dumating bawas ang naibalik.
       Iyon ang ihahambing sa naibenta.
       <br>Kung sa tingin mo ay <b>mali ang laman ng sistema</b>, bilangin ang totoong hawak —
@@ -1673,13 +1775,13 @@ function viewShiftBar(){
   if(!session || shiftMe===null) return '';          // hindi pa alam: tahimik
   const pasok=shiftMe.in, labas=shiftMe.out;
   if(!pasok){
-    return `<div class="card" style="border:2px solid #c0392b;">
-      <h2 style="color:#c0392b; margin-top:0;">⏰ HINDI KA PA NAKA-TIME IN</h2>
+    return `<div class="card" style="border:2px solid var(--bad);">
+      <h2 style="color:var(--bad); margin-top:0;">⏰ HINDI KA PA NAKA-TIME IN</h2>
       <p class="hint">Pindutin ito pagdating mo sa tindahan. Magpipicture ka,
         at doon makikita ni Owner kung anong oras ka dumating. <b>Isang beses
         lang ito sa buong araw</b> — hindi na ito hihingin sa tuwing bubuksan
         mo ang app.</p>
-      <button id="sh-in" style="background:#c0392b;">📷 TIME IN</button>
+      <button id="sh-in" style="background:var(--bad);">📷 TIME IN</button>
     </div>`;
   }
   if(!labas){
@@ -1700,7 +1802,7 @@ function viewMore(){
   return `<div class="card">
     <h2>⏰ Time in at time out</h2>
     ${!pasok ? `<p class="hint">Hindi ka pa naka-time in ngayong araw.</p>
-        <button id="sh-in2" style="background:#c0392b;">📷 TIME IN</button>`
+        <button id="sh-in2" style="background:var(--bad);">📷 TIME IN</button>`
       : labas ? `<div class="line"><span>Time in</span><b>${shiftOras(pasok.oras)}</b></div>
         <div class="line"><span>Time out</span><b>${shiftOras(labas.oras)}</b></div>
         <p class="hint">Tapos na ang shift mo ngayong araw.</p>`
@@ -1998,6 +2100,43 @@ function bind(){
   // Ang DALA ay galing sa MAIN APP — hindi na sinusulat dito. Dito lang
   // tinatanggap. Ang BALIK ay blind: pangalan lang ang ibinibigay ng server.
   on('cr-refresh', loadCarry);
+  // --- L342 delivery at proseso ---
+  const rvGo=(k)=>{ carryMode=k; recvPick=null; recvQ=''; recvData=null; render(); loadRecv(); };
+  on('cr-dlv', ()=>rvGo('dlv'));
+  on('cr-proc', ()=>rvGo('proc'));
+  on('rv-back', ()=>{ carryMode=null; recvPick=null; recvQ=''; render(); });
+  on('rv-unpick', ()=>{ recvPick=null; render(); });
+  const rvBindPick=()=>document.querySelectorAll('[data-rvpick]').forEach(b=>b.addEventListener('click',()=>{
+    recvPick=b.dataset.rvpick; render(); }));
+  rvBindPick();
+  const rvQ=document.getElementById('rv-q');
+  if(rvQ) rvQ.addEventListener('input',()=>{
+    recvQ=rvQ.value; const box=document.getElementById('rv-res');
+    if(box){ box.innerHTML=recvResults(carryMode); rvBindPick(); }
+  });
+  on('rv-save', ()=>{
+    if(busy) return;
+    const ing=recvData && (recvData.ings||[]).find(i=>i.id===recvPick);
+    if(!ing){ toast('Pumili muna ng sangkap.'); return; }
+    const v=id=>{ const e=document.getElementById(id); return e?e.value.trim():''; };
+    const note=v('rv-note');
+    if(carryMode==='dlv'){
+      const qty=Number(v('rv-qty'));
+      if(!isFinite(qty) || qty<=0){ toast('Ilagay ang dami.'); return; }
+      const sup=v('rv-sup');
+      if(!sup){ toast('Ilagay ang supplier.'); return; }
+      if(!confirm('Itala ang delivery?\n\n'+ing.name+' — '+qty+' '+(ing.unit||'')+'\nSupplier: '+sup)) return;
+      enqueue('dlv', {id:'bdl_'+uid(), ingredient_id:ing.id, qty, supplier:sup, note});
+    } else {
+      const a=Number(v('rv-in')), b=Number(v('rv-out'));
+      if(!isFinite(a) || a<=0 || !isFinite(b) || b<=0){ toast('Ilagay ang dami ng hilaw at ng nagawa.'); return; }
+      if(!confirm('Itala ang proseso?\n\n'+ing.name+' '+a+' '+(ing.unit||'')+'\n→ '+(ing.out_name||'')+' '+b+' '+(ing.out_unit||''))) return;
+      enqueue('proc', {id:'bpr_'+uid(), ingredient_id:ing.id, in_qty:a, out_qty:b, note});
+    }
+    recvPick=null; recvQ=''; render();
+    toast('✓ Naitala. Ipinapadala…');
+    syncQueue(true).then(()=>{ if(carryMode==='dlv'||carryMode==='proc') loadRecv(); });
+  });
   on('cr-balik', async()=>{ await loadBalikList(); carryMode='balik'; balikDraft={}; render(); });
   on('bk-cancel', ()=>{ carryMode=null; render(); });
   // --- bilang ng hawak ---
