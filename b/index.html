@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <meta name="theme-color" content="#1b3a2f">
 <title>Palaruan Branch</title>
-<!-- APP_VERSION_MARK: v2026.12.02-L342 -->
+<!-- APP_VERSION_MARK: v2026.12.03-L343 -->
 <!--
   PALARUAN BRANCH APP — isang file, lahat ng branch.
 
@@ -110,7 +110,7 @@ button.sm{padding:9px 10px;font-size:13px;width:auto}
    KONEKSYON — isang address lamang. Walang susi ng database dito.
    ============================================================ */
 const API = 'https://bipeeundccfcntgzwkkk.supabase.co/functions/v1/branch';
-const APP_VERSION = 'v2026.12.02-L342';
+const APP_VERSION = 'v2026.12.03-L343';
 
 const LS = {
   get(k, d){ try{ const v=localStorage.getItem('blv_'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
@@ -215,6 +215,15 @@ let carryMode      = null;                  // null | 'balik' | 'rcv:<id>' | 'dl
 let recvData       = null;                  // {ings, deliveries, processing}
 let recvPick       = null;                  // napiling ingredient id
 let recvQ          = '';                    // hinahanap
+// L343 — HILING NG STOCK AT LIPAT SA IBANG TINDAHAN. Owner (Dis 2): "dapat
+// pwede din sila magrequest ng stocks at TRANSFER ng stocks din." (Dis 3):
+// sa Tinago, si Gina ang tatanggap; sa ibang branch, Manager tapos Owner.
+let xferData       = null;                  // {ings, stores, requests, xfers}
+let xCart          = {};                    // {ingredient_id: dami}
+let xQ             = '';
+let xTo            = '';                    // saan ipapadala
+let xNote          = '';
+let xRcvDraft      = {};
 // LOGBOOK. Ang talang hindi pa naipapadala ay nasa `queue` — kaya ang
 // nakikita ay PINAGSAMA: ang galing sa server, at ang nasa pila pa.
 let logRows        = null;                  // galing sa server
@@ -372,6 +381,8 @@ async function syncQueue(silent){
     else if(item.kind==='log')   res = await call('log_put', {entry:item.payload});
     else if(item.kind==='dlv')   res = await call('delivery_put', {item:item.payload});   // L342
     else if(item.kind==='proc')  res = await call('process_put',  {item:item.payload});   // L342
+    else if(item.kind==='req')   res = await call('req_put',      {item:item.payload});   // L343
+    else if(item.kind==='xfer')  res = await call('xfer_put',     {item:item.payload});   // L343
     // Ang litrato ng task — malaki ito, kaya isa-isa, at may mas mahabang
     // hintay bago sumuko.
     else if(item.kind==='taskphoto') res = await call('task_set', item.payload, {timeout:60000});
@@ -386,12 +397,12 @@ async function syncQueue(silent){
         toast('May hindi tinanggap: '+((res&&res.reason)||'?'), 5000);
       }
       // L342 — ang delivery/proseso na tinanggihan ay dapat malaman agad.
-      else if((item.kind==='dlv'||item.kind==='proc') && res && Array.isArray(res.results)){
+      else if(['dlv','proc','req','xfer'].includes(item.kind) && res && Array.isArray(res.results)){
         const r1=res.results.find(r=>r && r.ok===false);
         // Patay na session: HUWAG itapon — ipapadala ulit pagkapasok muli.
         if(r1 && /^(no_session|expired|revoked)$/.test(String(r1.code||''))){
           left.push(item);
-          toast('Mag-login ulit para maipadala ang delivery/proseso.', 6000);
+          toast('Mag-login ulit para maipadala ang naitala.', 6000);
         }
         else toast('Hindi tinanggap: '+((r1&&r1.reason)||'?'), 6000);
       }
@@ -499,8 +510,15 @@ function viewLogin(){
   </div>`;
 }
 async function loadCarry(){
-  const r = await call('pending', {});
+  const [r, x] = await Promise.all([call('pending', {}), call('xfer_list', {})]);
+  if(x && x.ok) xferData=x;                       // L343
   if(r && r.ok && Array.isArray(r.rows)){ pendingCarries=r.rows; render(); }
+  else if(x && x.ok) render();
+}
+// L343 — ang padalang galing sa ibang branch na hinihintay naming tanggapin.
+function xferPapasok(){
+  const X=xferData||{};
+  return (X.xfers||[]).filter(x=>x.status==='sent' && x.to===X.store);
 }
 async function loadBalikList(){
   const r = await call('balik_list', {});
@@ -969,9 +987,91 @@ function viewRecv(kind){
       : '<p class="hint">Wala pa.</p>'}
   </div>`;
 }
+// L343 — ang mapipili. Hiwalay sa render() para hindi mawala ang keyboard.
+function xResults(kind){
+  const X=xferData||{};
+  const q=xQ.trim().toLowerCase();
+  let L=(X.ings||[]);
+  if(kind==='xfer') L=L.filter(i=>Number(i.hawak)>0 || xCart[i.id]!=null);
+  if(q) L=L.filter(i=>String(i.name||'').toLowerCase().includes(q));
+  else if(kind==='req') L=L.filter(i=>xCart[i.id]!=null);
+  if(!L.length) return '<p class="hint">'+(q?'Walang tugma.':(kind==='req'?'I-type ang pangalan ng kailangan.':'Walang hawak na stock.'))+'</p>';
+  return L.slice(0,40).map(i=>`<div class="line" style="align-items:center">
+      <span style="flex:1; min-width:0">${esc(i.name)}<br><span class="hint">${esc(i.unit||'')}${kind==='xfer'?' · hawak '+Number(i.hawak):''}</span></span>
+      <input inputmode="decimal" data-xqty="${esc(i.id)}" value="${xCart[i.id]!=null?esc(String(xCart[i.id])):''}"
+        placeholder="0" style="flex:0 0 90px; max-width:90px; margin:0; text-align:right"></div>`).join('');
+}
+function xSum(){
+  const X=xferData||{};
+  const L=Object.keys(xCart).filter(k=>Number(xCart[k])>0);
+  if(!L.length) return '<p class="hint">Wala pang napili.</p>';
+  return '<p class="hint"><b>'+L.length+' napili:</b> '+L.map(k=>{
+    const i=(X.ings||[]).find(x=>x.id===k)||{}; return esc(i.name||k)+' '+esc(String(xCart[k]));
+  }).join(', ')+'</p>';
+}
+function xStatus(st, kind){
+  if(kind==='req') return st==='sent' ? '<span class="pill ok">naipadala</span>'
+    : st==='declined' ? '<span class="pill bad">hindi ibibigay</span>' : '<span class="pill warn">hintay</span>';
+  return st==='received' ? '<span class="pill ok">natanggap</span>'
+    : st==='sent' ? '<span class="pill ok">naipadala</span>'
+    : st==='rejected' ? '<span class="pill bad">tinanggihan</span>' : '<span class="pill warn">hintay sa apruba</span>';
+}
+function viewXfer(kind){
+  const X=xferData;
+  const title = kind==='req' ? '🙋 Humingi ng stock sa Tinago' : '🔁 Ipadala sa ibang tindahan';
+  if(!X) return `<div class="card"><h2>${title}</h2><p class="hint">Kinukuha ang listahan…</p>
+    <div class="sp"></div><button class="ghost" id="x-back">Bumalik</button></div>`;
+  const naka = queue.filter(q=>q.kind===kind).length;
+  const dest = kind==='xfer' ? `<label>Saan ipapadala?</label>
+      <div style="display:flex; flex-wrap:wrap; gap:6px">${(X.stores||[]).map(t=>`<button class="sm ${xTo===t.id?'':'ghost'}" data-xto="${esc(t.id)}">${esc(t.name)}</button>`).join('')}</div>
+      <p class="hint" style="margin-top:6px">${xTo==='siquijor'
+        ? 'Sa <b>Tinago</b>: mababawas agad sa hawak namin. Si Manager ang tatanggap at bibilang doon.'
+        : xTo ? 'Sa ibang branch: <b>wala pang gagalaw</b> hangga\'t hindi sinusuri ni Manager at inaaprubahan ni Owner.' : ''}</p>` : '';
+  const hist = kind==='req' ? (X.requests||[]) : (X.xfers||[]).filter(x=>x.from===X.store);
+  return `<div class="card"><h2>${title}</h2>
+    ${naka?`<p class="hint"><b>${naka}</b> ang naghihintay ng signal para maipadala.</p>`:''}
+    ${dest}
+    <p class="hint">${kind==='req'?'Hanapin ang kailangan at ilagay ang dami.':'Ilagay ang dami ng ipapadala.'}</p>
+    <input id="x-q" placeholder="🔍 Hanapin ang sangkap" value="${esc(xQ)}" autocomplete="off">
+    <div id="x-res">${xResults(kind)}</div>
+    <div id="x-sum">${xSum()}</div>
+    <input id="x-note" placeholder="Tala (opsyonal)" value="${esc(xNote)}" autocomplete="off">
+    <div class="sp"></div>
+    <button id="x-save">${kind==='req'?'Ipadala ang hiling':'Ipadala'}</button>
+    <div class="sp"></div>
+    <button class="ghost" id="x-back">Bumalik</button>
+  </div>
+  <div class="card"><h2>Nakaraang 7 araw</h2>
+    ${hist.length ? hist.map(h=>`<div class="line">
+        <span style="flex:1; min-width:0">${kind==='xfer'?'<b>→ '+esc(h.to_name||'')+'</b><br>':''}${(h.lines||[]).map(l=>esc(l.name||'')+' '+l.qty+' '+esc(l.unit||'')).join(', ')}
+          <br><span class="hint">${esc(h.oras||'')} · ${esc(h.by||'')}${h.decide_note?' · '+esc(h.decide_note):''}</span></span>
+        <span>${xStatus(h.status, kind)}</span></div>`).join('')
+      : '<p class="hint">Wala pa.</p>'}
+  </div>`;
+}
 function viewCarry(){
   const st = dayState || {};
   if(carryMode==='dlv' || carryMode==='proc') return viewRecv(carryMode);
+  if(carryMode==='req' || carryMode==='xfer') return viewXfer(carryMode);
+  if(carryMode && carryMode.startsWith('xrcv:')){
+    const x = xferPapasok().find(z=>z.id===carryMode.slice(5));
+    if(!x){ carryMode=null; return viewCarry(); }
+    return `<div class="card">
+      <h2>Tanggapin ang padala mula sa ${esc(x.from_name||'?')}</h2>
+      <p class="hint">Mula kay ${esc(x.by||'?')} · ${esc(x.oras||'')}.
+        Bilangin ang totoong dumating. Kung kulang, ilagay ang totoo — huwag ang padala.</p>
+      ${(x.lines||[]).map(l=>`<div class="line">
+        <span style="flex:2">${esc(l.name||'')}<br><span class="hint">padala: ${l.qty} ${esc(l.unit||'')}</span></span>
+        <input inputmode="decimal" data-xrcv="${esc(l.ingredient_id)}"
+          value="${xRcvDraft[l.ingredient_id]!=null?esc(String(xRcvDraft[l.ingredient_id])):esc(String(l.qty))}"
+          style="flex:1; max-width:110px; margin:0; text-align:right">
+      </div>`).join('')}
+      <div class="sp"></div>
+      <button id="xrcv-save">Tanggapin</button>
+      <div class="sp"></div>
+      <button class="ghost" id="xrcv-cancel">Bumalik</button>
+    </div>`;
+  }
   const pend = pendingCarries || [];
   const bl   = balikList || [];
 
@@ -1076,6 +1176,11 @@ function viewCarry(){
         <button class="sm" data-rcvgo="${esc(c.carry_id)}">Tanggapin</button>
       </div>`).join('')
       : '<p class="hint">Walang bagong padala mula sa Tinago.</p>'}
+    ${xferPapasok().map(x=>`<div class="line" style="align-items:center">
+        <span style="flex:1; min-width:0">📦 <b>Padala mula sa ${esc(x.from_name||'?')}</b>
+          <br><span class="hint">${esc(x.oras||'')} · ${(x.lines||[]).length} klase</span></span>
+        <button class="sm" data-xrcvgo="${esc(x.id)}">Tanggapin</button>
+      </div>`).join('')}
     <div class="sp"></div>
     <button class="ghost" id="cr-refresh">🔄 Tingnan kung may bagong padala</button>
     <div class="sp"></div>
@@ -1086,6 +1191,10 @@ function viewCarry(){
     <button class="ghost" id="cr-dlv">🚚 Delivery mula sa supplier</button>
     <div class="sp"></div>
     <button class="ghost" id="cr-proc">🔪 Proseso ng stock</button>
+    <div class="sp"></div>
+    <button class="ghost" id="cr-req">🙋 Humingi ng stock sa Tinago</button>
+    <div class="sp"></div>
+    <button class="ghost" id="cr-xfer">🔁 Ipadala sa ibang tindahan</button>
     <p class="hint" style="margin-top:10px">Ang <b>nagamit</b> ay ang dumating bawas ang naibalik.
       Iyon ang ihahambing sa naibenta.
       <br>Kung sa tingin mo ay <b>mali ang laman ng sistema</b>, bilangin ang totoong hawak —
@@ -2100,6 +2209,70 @@ function bind(){
   // Ang DALA ay galing sa MAIN APP — hindi na sinusulat dito. Dito lang
   // tinatanggap. Ang BALIK ay blind: pangalan lang ang ibinibigay ng server.
   on('cr-refresh', loadCarry);
+  // --- L343 hiling at lipat ---
+  const xGo=(k)=>{ carryMode=k; xCart={}; xQ=''; xNote=''; xTo=''; render();
+    call('xfer_list',{}).then(x=>{ if(x&&x.ok){ xferData=x; if(carryMode===k) render(); }
+      else toast((x&&x.reason)||'Hindi makuha ang listahan. Kailangan ng signal.', 4500); }); };
+  on('cr-req', ()=>xGo('req'));
+  on('cr-xfer', ()=>xGo('xfer'));
+  on('x-back', ()=>{ carryMode=null; xCart={}; xQ=''; xNote=''; render(); });
+  document.querySelectorAll('[data-xto]').forEach(b=>b.addEventListener('click',()=>{ xTo=b.dataset.xto; render(); }));
+  const xBindQty=()=>document.querySelectorAll('[data-xqty]').forEach(inp=>inp.addEventListener('input',()=>{
+    const v=inp.value.trim(); if(v==='') delete xCart[inp.dataset.xqty]; else xCart[inp.dataset.xqty]=v;
+    const sm=document.getElementById('x-sum'); if(sm) sm.innerHTML=xSum();
+  }));
+  xBindQty();
+  const xq=document.getElementById('x-q');
+  if(xq) xq.addEventListener('input',()=>{ xQ=xq.value; const box=document.getElementById('x-res');
+    if(box){ box.innerHTML=xResults(carryMode); xBindQty(); } });
+  const xn=document.getElementById('x-note');
+  if(xn) xn.addEventListener('input',()=>{ xNote=xn.value; });
+  on('x-save', ()=>{
+    if(busy) return;
+    const kind=carryMode, X=xferData||{};
+    const lines=Object.keys(xCart).map(k=>({ingredient_id:k, qty:Number(xCart[k])}));
+    if(lines.some(l=>!isFinite(l.qty) || l.qty<0)){ toast('May maling dami.'); return; }
+    const L=lines.filter(l=>l.qty>0);
+    if(!L.length){ toast('Wala kang inilagay na dami.'); return; }
+    const nm=id=>((X.ings||[]).find(i=>i.id===id)||{}).name||id;
+    if(kind==='xfer'){
+      if(!xTo){ toast('Saan ipapadala? Pumili muna.'); return; }
+      const lampas=L.filter(l=>l.qty > Number(((X.ings||[]).find(i=>i.id===l.ingredient_id)||{}).hawak||0));
+      if(lampas.length && !confirm('MAS MARAMI SA HAWAK ayon sa sistema:\n\n'+lampas.map(l=>'• '+nm(l.ingredient_id)+': '+l.qty).join('\n')
+        +'\n\nMakikita ito ni Owner. Ituloy?')) return;
+    }
+    const toName=((X.stores||[]).find(t=>t.id===xTo)||{}).name||'';
+    if(!confirm((kind==='req'?'Ipadala ang hiling sa Tinago?':'Ipadala sa '+toName+'?')+'\n\n'
+      +L.slice(0,15).map(l=>'• '+nm(l.ingredient_id)+': '+l.qty).join('\n')+(L.length>15?'\n… at '+(L.length-15)+' pa.':''))) return;
+    const id=(kind==='req'?'brq_':'bxf_')+uid();
+    enqueue(kind, kind==='req' ? {id, lines:L, note:xNote.trim()} : {id, to:xTo, lines:L, note:xNote.trim()});
+    xCart={}; xQ=''; xNote=''; render();
+    toast('✓ Naitala. Ipinapadala…');
+    syncQueue(true).then(()=>call('xfer_list',{})).then(x=>{ if(x&&x.ok){ xferData=x; if(carryMode===kind) render(); } });
+  });
+  document.querySelectorAll('[data-xrcvgo]').forEach(b=>b.addEventListener('click',()=>{
+    carryMode='xrcv:'+b.dataset.xrcvgo; xRcvDraft={}; render();
+  }));
+  document.querySelectorAll('[data-xrcv]').forEach(inp=>inp.addEventListener('input',()=>{ xRcvDraft[inp.dataset.xrcv]=inp.value; }));
+  on('xrcv-cancel', ()=>{ carryMode=null; xRcvDraft={}; render(); });
+  on('xrcv-save', async()=>{
+    if(busy) return;
+    const id=(carryMode||'').slice(5);
+    const x=xferPapasok().find(z=>z.id===id);
+    if(!x) return;
+    const lines=(x.lines||[]).map(l=>{ const raw=xRcvDraft[l.ingredient_id];
+      return {ingredient_id:l.ingredient_id, qty:(raw===undefined||raw==='')?Number(l.qty):Number(raw)}; });
+    if(lines.some(l=>!isFinite(l.qty) || l.qty<0)){ toast('May maling dami.'); return; }
+    const iba=lines.filter(l=>Number(((x.lines||[]).find(z=>z.ingredient_id===l.ingredient_id)||{}).qty)!==l.qty);
+    if(iba.length && !confirm(iba.length+' ang hindi tugma sa padala. Ito ang itatala at makikita ni Owner. Tama ba?')) return;
+    busy=true;
+    const r=await call('xfer_receive', {id, lines});
+    busy=false;
+    if(!r || !r.ok){ toast((r&&r.reason)||'Hindi naitala. Subukan ulit kapag may signal.', 5000); return; }
+    toast('✓ Natanggap.');
+    carryMode=null; xRcvDraft={};
+    await loadCarry(); render();
+  });
   // --- L342 delivery at proseso ---
   const rvGo=(k)=>{ carryMode=k; recvPick=null; recvQ=''; recvData=null; render(); loadRecv(); };
   on('cr-dlv', ()=>rvGo('dlv'));
