@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <meta name="theme-color" content="#1b3a2f">
 <title>Palaruan Branch</title>
-<!-- APP_VERSION_MARK: v2026.12.03-L345 -->
+<!-- APP_VERSION_MARK: v2026.12.03-L348 -->
 <!--
   PALARUAN BRANCH APP — isang file, lahat ng branch.
 
@@ -111,7 +111,7 @@ button.sm{padding:9px 10px;font-size:13px;width:auto}
    KONEKSYON — isang address lamang. Walang susi ng database dito.
    ============================================================ */
 const API = 'https://bipeeundccfcntgzwkkk.supabase.co/functions/v1/branch';
-const APP_VERSION = 'v2026.12.03-L345';
+const APP_VERSION = 'v2026.12.03-L348';
 
 const LS = {
   get(k, d){ try{ const v=localStorage.getItem('blv_'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
@@ -1172,6 +1172,8 @@ function viewCarry(){
       <div class="sp"></div>
       <button id="rcv-save">Tanggapin</button>
       <div class="sp"></div>
+      <button class="ghost" id="rcv-reject" style="color:var(--bad); border-color:var(--bad);">✕ Hindi dumating — tanggihan</button>
+      <div class="sp"></div>
       <button class="ghost" id="rcv-cancel">Bumalik</button>
     </div>`;
   }
@@ -1183,8 +1185,9 @@ function viewCarry(){
     <div class="sp"></div>
     ${pend.length ? pend.map(c=>`<div class="line" style="align-items:center">
         <span style="flex:1; min-width:0">📦 <b>Padala ni ${esc(c.by_name||'?')}</b>
-          <br><span class="hint">${esc(c.at||'')} · ${(c.lines||[]).length} klase</span></span>
-        <button class="sm" data-rcvgo="${esc(c.carry_id)}">Tanggapin</button>
+          <br><span class="hint">${esc(c.at||'')} · ${(c.lines||[]).length} klase</span>
+          ${c.takda?`<br><span class="hint" style="${c.lampas?'color:var(--harang, #C1432E); font-weight:700;':''}">${c.lampas?'⛔ LAMPAS NA — kumpirmahin ngayon':'⏰ kumpirmahin bago '+esc(c.takda)}</span>`:''}</span>
+        <button class="sm" data-rcvgo="${esc(c.carry_id)}">Buksan</button>
       </div>`).join('')
       : '<p class="hint">Walang bagong padala mula sa Tinago.</p>'}
     ${xferPapasok().map(x=>`<div class="line" style="align-items:center">
@@ -1589,7 +1592,8 @@ async function loadShiftMe(){
   if(!session) return;
   const r = await call('shift_me', {});
   if(r && r.ok){ shiftMe = {in:r.in||null, out:r.out||null,
-                            kulang:Array.isArray(r.bilang_kulang)?r.bilang_kulang:[]}; }   // L344
+                            kulang:Array.isArray(r.bilang_kulang)?r.bilang_kulang:[],   // L344
+                            padalaLampas:Array.isArray(r.padala_lampas)?r.padala_lampas:[]}; }   // L346
   else if(shiftMe===null){
     // PALYADO ANG PAGTATANONG — walang signal, o luma pa ang server.
     // Huwag itago ang TIME IN: kapag itinago, WALA siyang mapipindot at
@@ -1915,8 +1919,17 @@ function viewShiftBar(){
       <p class="hint">${kulang.map(x=>esc(x.name)).join(', ')}</p>
       <button id="sh-cnt" style="background:var(--harang, #C1432E);">🔢 Bilangin ngayon</button>
     </div>` : '';
+  // L346 — padalang lampas 2 araw na hindi pa natatanggap o natatanggihan: PULA, humaharang.
+  const pl=(shiftMe.padalaLampas||[]);
+  const padalaCard = (!labas && pl.length) ? `<div class="card" style="border:2px solid var(--harang, #C1432E);">
+      <h2 style="color:var(--harang, #C1432E); margin-top:0;">📦 ${pl.length} PADALA — LAMPAS 2 ARAW</h2>
+      <p class="hint">May padala mula sa Tinago na hindi pa natatanggap o natatanggihan.
+        <b>Hindi ka makakapag-TIME OUT</b> hangga't hindi ito naaayos.</p>
+      <p class="hint">${pl.map(x=>'Padala ni '+esc(x.by_name||'?')+' · '+esc(x.ipinadala||'')).join('<br>')}</p>
+      <button id="sh-dala" style="background:var(--harang, #C1432E);">📦 Buksan ang DALA</button>
+    </div>` : '';
   if(!labas){
-    return bilangCard + `<div class="line" style="padding:7px 12px; background:rgba(22,160,133,.12);
+    return padalaCard + bilangCard + `<div class="line" style="padding:7px 12px; background:rgba(22,160,133,.12);
         border-bottom:1px solid var(--line);">
       <span>✅ TIME IN <b>${shiftOras(pasok.oras)}</b>${pasok.hinihintay?' <span class="hint">(ipapadala pa)</span>':''}
         ${pasok.may_litrato===false?' <span class="hint">⚠️ walang litrato</span>':''}</span>
@@ -2375,6 +2388,21 @@ function bind(){
     loadShiftMe();   // L344 — mawawala ang pulang harang kapag tapos na
   });
   on('rcv-cancel', ()=>{ carryMode=null; rcvDraft={}; render(); });
+  // L346 — hindi dumating: tanggihan, may dahilan. Ibinabalik sa stock ng Tinago.
+  on('rcv-reject', async()=>{
+    if(busy) return;
+    const id=(carryMode||'').slice(4);
+    const why=prompt('Bakit hindi tinatanggap? (hal. hindi dumating, iba ang dumating)\nMakikita ito ni Owner at ni Manager.','');
+    if(why===null) return;
+    if(!why.trim()){ toast('Isulat ang dahilan.'); return; }
+    busy=true;
+    const r=await call('reject', {carry_id:id, reason:why.trim()});
+    busy=false;
+    if(!r || !r.ok){ toast((r&&r.reason)||'Hindi naitala. Subukan ulit kapag may signal.', 5000); return; }
+    toast('✕ Tinanggihan. Naibalik sa stock ng Tinago.');
+    carryMode=null; rcvDraft={};
+    await loadCarry(); loadShiftMe(); render();
+  });
   document.querySelectorAll('[data-rcvgo]').forEach(b=>b.addEventListener('click',()=>{
     carryMode='rcv:'+b.dataset.rcvgo; rcvDraft={}; render();
   }));
@@ -2409,7 +2437,7 @@ function bind(){
     if(!r || !r.ok){ toast((r&&r.reason)||'Hindi naitala. Subukan ulit kapag may signal.', 5000); return; }
     toast('✓ Natanggap.');
     carryMode=null; rcvDraft={};
-    await loadCarry(); await refreshState(); render();
+    await loadCarry(); await refreshState(); loadShiftMe(); render();   // L346 — mawawala ang pula
   });
   on('bk-save', async()=>{
     if(busy) return;
@@ -2470,7 +2498,11 @@ function bind(){
     route='carry'; carryMode='count'; countAraw=true; countDraft={}; countNote=''; countResult=null; render();
   };
   on('sh-cnt', buksanAraw);
+  const buksanDala=async()=>{ route='carry'; carryMode=null; render(); await loadCarry(); };   // L346
+  on('sh-dala', buksanDala);
   on('sh-out', ()=>{
+    const pl=(shiftMe&&shiftMe.padalaLampas)||[];
+    if(pl.length){ toast('Hindi pa makakapag-TIME OUT: tanggapin o tanggihan muna ang '+pl.length+' padala na lampas 2 araw.', 6000); buksanDala(); return; }
     const k=(shiftMe&&shiftMe.kulang)||[];
     if(k.length){ toast('Hindi pa makakapag-TIME OUT: bilangin muna ang '+k.length+' item na pinili ni Owner.', 6000); buksanAraw(); return; }
     if(confirm('TIME OUT na?\n\nMagpipicture ka, at iyon ang '
