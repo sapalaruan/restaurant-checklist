@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <meta name="theme-color" content="#1b3a2f">
 <title>Palaruan Branch</title>
-<!-- APP_VERSION_MARK: v2026.12.03-L350 -->
+<!-- APP_VERSION_MARK: v2026.12.03-L353 -->
 <!--
   PALARUAN BRANCH APP — isang file, lahat ng branch.
 
@@ -21,8 +21,8 @@
 :root{
   --bg:#f4f1ea; --card:#fff; --ink:#1d2721; --ink-soft:#6b7a70;
   --line:#e3ded2; --brand:#1b3a2f; --accent:#c8752b;
-  --ok:#2f7d51; --warn:#b8791f; --bad:#C25E14;   /* L341 — orange: hindi humaharang */
-  --harang:#C1432E;                              /* L344 — pula: humaharang sa TIME OUT */
+  --ok:#2f7d51; --warn:#b8791f; --bad:#8A5A00;   /* L352 — DILAW: paalala, hindi humaharang */
+  --harang:#C62828;                              /* L352 — PULA: humaharang sa TIME OUT lang */
 }
 *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0}
@@ -81,10 +81,10 @@ button.sm{padding:9px 10px;font-size:13px;width:auto}
 .pill{display:inline-block;font-size:10px;padding:2px 7px;border-radius:99px;
   background:var(--line);color:var(--ink-soft);letter-spacing:.3px}
 .pill.ok{background:#dcf0e4;color:var(--ok)}
-.pill.bad{background:#FBE3CF;color:var(--bad)}
+.pill.bad{background:#FFF0B3;color:var(--bad)}
 .pill.warn{background:#fbeed5;color:var(--warn)}
 .note{border-left:3px solid var(--warn);background:#fdf6e7;padding:10px;border-radius:0 8px 8px 0;font-size:13px;line-height:1.5}
-.note.bad{border-color:var(--bad);background:#FDF0E4}
+.note.bad{border-color:#E5B300;background:#FFF6CC}
 .note.ok{border-color:var(--ok);background:#e6f3ea}
 .qty{display:flex;align-items:center;gap:6px}
 .qty button{width:38px;padding:8px 0;font-size:18px;line-height:1}
@@ -111,7 +111,7 @@ button.sm{padding:9px 10px;font-size:13px;width:auto}
    KONEKSYON — isang address lamang. Walang susi ng database dito.
    ============================================================ */
 const API = 'https://bipeeundccfcntgzwkkk.supabase.co/functions/v1/branch';
-const APP_VERSION = 'v2026.12.03-L350';
+const APP_VERSION = 'v2026.12.03-L353';
 
 const LS = {
   get(k, d){ try{ const v=localStorage.getItem('blv_'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
@@ -1192,7 +1192,7 @@ function viewCarry(){
     ${pend.length ? pend.map(c=>`<div class="line" style="align-items:center">
         <span style="flex:1; min-width:0">📦 <b>Padala ni ${esc(c.by_name||'?')}</b>
           <br><span class="hint">${esc(c.at||'')} · ${(c.lines||[]).length} klase</span>
-          ${c.takda?`<br><span class="hint" style="${c.lampas?'color:var(--harang, #C1432E); font-weight:700;':''}">${c.lampas?'⛔ LAMPAS NA — kumpirmahin ngayon':'⏰ kumpirmahin bago '+esc(c.takda)}</span>`:''}</span>
+          ${c.takda?`<br><span class="hint" style="${c.lampas?'color:var(--harang, #C62828); font-weight:700;':''}">${c.lampas?'⛔ LAMPAS NA — kumpirmahin ngayon':'⏰ kumpirmahin bago '+esc(c.takda)}</span>`:''}</span>
         <button class="sm" data-rcvgo="${esc(c.carry_id)}">Buksan</button>
       </div>`).join('')
       : '<p class="hint">Walang bagong padala mula sa Tinago.</p>'}
@@ -1920,30 +1920,30 @@ function viewShiftBar(){
   }
   // L344 — PULA dahil humaharang ito sa TIME OUT.
   const kulang=(shiftMe.kulang||[]);
-  const bilangCard = (!labas && kulang.length) ? `<div class="card" style="border:2px solid var(--harang, #C1432E);">
-      <h2 style="color:var(--harang, #C1432E); margin-top:0;">🔢 BILANGIN MUNA — ${kulang.length} item</h2>
+  const bilangCard = (!labas && kulang.length) ? `<div class="card" style="border:2px solid var(--harang, #C62828);">
+      <h2 style="color:var(--harang, #C62828); margin-top:0;">🔢 BILANGIN MUNA — ${kulang.length} item</h2>
       <p class="hint">Pinili ni Owner na bilangin ito <b>araw-araw pagbukas</b>.
         <b>Hindi ka makakapag-TIME OUT</b> hangga't hindi ito tapos.
         Hindi ipapakita ang sabi ng sistema — ang totoong nabilang ang ilagay.</p>
       <p class="hint">${kulang.map(x=>esc(x.name)).join(', ')}</p>
-      <button id="sh-cnt" style="background:var(--harang, #C1432E);">🔢 Bilangin ngayon</button>
+      <button id="sh-cnt" style="background:var(--harang, #C62828);">🔢 Bilangin ngayon</button>
     </div>` : '';
   // L346 — padalang lampas 2 araw na hindi pa natatanggap o natatanggihan: PULA, humaharang.
   const pl=(shiftMe.padalaLampas||[]);
-  const padalaCard = (!labas && pl.length) ? `<div class="card" style="border:2px solid var(--harang, #C1432E);">
-      <h2 style="color:var(--harang, #C1432E); margin-top:0;">📦 ${pl.length} PADALA — LAMPAS 2 ARAW</h2>
+  const padalaCard = (!labas && pl.length) ? `<div class="card" style="border:2px solid var(--harang, #C62828);">
+      <h2 style="color:var(--harang, #C62828); margin-top:0;">📦 ${pl.length} PADALA — LAMPAS 2 ARAW</h2>
       <p class="hint">May padala mula sa Tinago na hindi pa natatanggap o natatanggihan.
         <b>Hindi ka makakapag-TIME OUT</b> hangga't hindi ito naaayos.</p>
       <p class="hint">${pl.map(x=>'Padala ni '+esc(x.by_name||'?')+' · '+esc(x.ipinadala||'')).join('<br>')}</p>
-      <button id="sh-dala" style="background:var(--harang, #C1432E);">📦 Buksan ang DALA</button>
+      <button id="sh-dala" style="background:var(--harang, #C62828);">📦 Buksan ang DALA</button>
     </div>` : '';
   // L350 — AUDIT ni Owner: PULA, humaharang.
   const au=(shiftMe.audit||[]);
-  const auditCard = (!labas && au.length) ? `<div class="card" style="border:2px solid var(--harang, #C1432E);">
-      <h2 style="color:var(--harang, #C1432E); margin-top:0;">🔍 AUDIT NI OWNER — ${au.length} item</h2>
+  const auditCard = (!labas && au.length) ? `<div class="card" style="border:2px solid var(--harang, #C62828);">
+      <h2 style="color:var(--harang, #C62828); margin-top:0;">🔍 AUDIT NI OWNER — ${au.length} item</h2>
       <p class="hint">Ipinabibilang ni Owner <b>ngayon</b>. Bilangin ang totoong nasa tindahan.
         <b>Hindi ka makakapag-TIME OUT</b> hangga't hindi ito tapos.</p>
-      <button id="sh-aud" style="background:var(--harang, #C1432E);">🔍 Bilangin ngayon</button>
+      <button id="sh-aud" style="background:var(--harang, #C62828);">🔍 Bilangin ngayon</button>
     </div>` : '';
   if(!labas){
     return auditCard + padalaCard + bilangCard + `<div class="line" style="padding:7px 12px; background:rgba(22,160,133,.12);
