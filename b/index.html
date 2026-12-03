@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <meta name="theme-color" content="#1b3a2f">
 <title>Palaruan Branch</title>
-<!-- APP_VERSION_MARK: v2026.12.03-L348 -->
+<!-- APP_VERSION_MARK: v2026.12.03-L350 -->
 <!--
   PALARUAN BRANCH APP — isang file, lahat ng branch.
 
@@ -111,7 +111,7 @@ button.sm{padding:9px 10px;font-size:13px;width:auto}
    KONEKSYON — isang address lamang. Walang susi ng database dito.
    ============================================================ */
 const API = 'https://bipeeundccfcntgzwkkk.supabase.co/functions/v1/branch';
-const APP_VERSION = 'v2026.12.03-L348';
+const APP_VERSION = 'v2026.12.03-L350';
 
 const LS = {
   get(k, d){ try{ const v=localStorage.getItem('blv_'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
@@ -208,7 +208,9 @@ let countNote      = '';                    // tala ng nagbilang
 let countResult    = null;                  // pagkakaiba, ipinapakita PAGKATAPOS isumite
 // L344 — ARAW-ARAW NA BILANG NA PINILI NG MAY-ARI. Bibilangin sa pagbukas;
 // hindi makakapag-TIME OUT hangga't hindi tapos.
-let countAraw      = false;                 // true = ang napili lang ang bibilangin
+let countAraw      = false;                 // true = ang napili lang ang bibilangin; 'audit' = ang audit ni Owner (L350)
+let countAuditIds  = new Set();             // L350 — mga item ng bukas na audit
+const cntIpakita = x => countAraw==='audit' ? countAuditIds.has(x.ingredient_id) : (!countAraw || x.araw_araw);
 let balikDraft     = {};
 let rcvDraft       = {};
 let carryMode      = null;                  // null | 'balik' | 'rcv:<id>' | 'dlv' | 'proc'
@@ -531,7 +533,8 @@ async function loadBalikList(){
 }
 async function loadCountList(){
   const r = await call('count_list', {});
-  if(r && r.ok && Array.isArray(r.rows)) countList=r.rows;
+  if(r && r.ok && Array.isArray(r.rows)){ countList=r.rows;
+    countAuditIds=new Set((Array.isArray(r.audit)?r.audit:[]).map(a=>a.id)); }   // L350
   else toast((r&&r.reason)||'Hindi makuha ang listahan. Kailangan ng signal.', 4500);
 }
 async function loadRecv(){
@@ -1003,12 +1006,15 @@ function xResults(kind){
   const X=xferData||{};
   const q=xQ.trim().toLowerCase();
   let L=(X.ings||[]);
-  if(kind==='xfer') L=L.filter(i=>Number(i.hawak)>0 || xCart[i.id]!=null);
+  // L349 — BULAG ANG PAGPAPADALA. Owner (Dis 3): "dapat maglagay ng lahat ng
+  // ingredients kasi baka may hindi naisulat, na meron ang store ... blind
+  // sending". Lahat ng sangkap ay mahahanap; hindi ipinapakita ang hawak ayon
+  // sa sistema. Ang pagkakaiba ay nakikita ni Owner sa Telegram.
   if(q) L=L.filter(i=>String(i.name||'').toLowerCase().includes(q));
-  else if(kind==='req') L=L.filter(i=>xCart[i.id]!=null);
-  if(!L.length) return '<p class="hint">'+(q?'Walang tugma.':(kind==='req'?'I-type ang pangalan ng kailangan.':'Walang hawak na stock.'))+'</p>';
+  else L=L.filter(i=>xCart[i.id]!=null);
+  if(!L.length) return '<p class="hint">'+(q?'Walang tugma.':(kind==='req'?'I-type ang pangalan ng kailangan.':'I-type ang pangalan ng ipapadala.'))+'</p>';
   return L.slice(0,40).map(i=>`<div class="line" style="align-items:center">
-      <span style="flex:1; min-width:0">${esc(i.name)}<br><span class="hint">${esc(i.unit||'')}${kind==='xfer'?' · hawak '+Number(i.hawak):''}</span></span>
+      <span style="flex:1; min-width:0">${esc(i.name)}<br><span class="hint">${esc(i.unit||'')}</span></span>
       <input inputmode="decimal" data-xqty="${esc(i.id)}" value="${xCart[i.id]!=null?esc(String(xCart[i.id])):''}"
         placeholder="0" style="flex:0 0 90px; max-width:90px; margin:0; text-align:right"></div>`).join('');
 }
@@ -1042,7 +1048,7 @@ function viewXfer(kind){
   return `<div class="card"><h2>${title}</h2>
     ${naka?`<p class="hint"><b>${naka}</b> ang naghihintay ng signal para maipadala.</p>`:''}
     ${dest}
-    <p class="hint">${kind==='req'?'Hanapin ang kailangan at ilagay ang dami.':'Ilagay ang dami ng ipapadala.'}</p>
+    <p class="hint">${kind==='req'?'Hanapin ang kailangan at ilagay ang dami.':'Hanapin ang ipapadala at ilagay ang <b>totoong dami</b> na ipapadala — kahit wala sa listahan ng hawak ninyo.'}</p>
     <input id="x-q" placeholder="🔍 Hanapin ang sangkap" value="${esc(xQ)}" autocomplete="off">
     <div id="x-res">${xResults(kind)}</div>
     <div id="x-sum">${xSum()}</div>
@@ -1131,9 +1137,9 @@ function viewCarry(){
         <button class="ghost" id="cnt-done">Tapos na</button>
       </div>`;
     }
-    const cl=(countList||[]).filter(x=>!countAraw || x.araw_araw);   // L344
+    const cl=(countList||[]).filter(cntIpakita);   // L344, L350
     return `<div class="card">
-      <h2>${countAraw?'🔢 Araw-araw na bilang':'Bilangin ang hawak namin'}</h2>
+      <h2>${countAraw==='audit'?'🔍 Audit na bilang (utos ni Owner)':countAraw?'🔢 Araw-araw na bilang':'Bilangin ang hawak namin'}</h2>
       <p class="hint">Ilagay ang <b>totoong nabilang</b> sa bawat isa.
         <b>Hindi ipapakita kung ano ang sabi ng sistema</b> — ang totoo ang kailangan,
         hindi ang tamang sagot. Lalabas ang pagkakaiba pagkatapos isumite.
@@ -1200,8 +1206,10 @@ function viewCarry(){
     <div class="sp"></div>
     <button ${st.carry_back_done?'disabled':''} id="cr-balik">↩️ BALIK — ang naiuwi</button>
     <div class="sp"></div>
-    <button class="ghost" id="cr-count">🔢 Bilangin ang hawak namin</button>
-    <div class="sp"></div>
+    ${(()=>{ const sm=shiftMe||{}; const au=(sm.audit||[]).length, ar=(sm.kulang||[]).length;
+      // L350 — Owner (Dis 3): "lalabas lang kapag sinabi ni owner or kung nakaschedule sya."
+      return (au||ar) ? `<button class="ghost" id="cr-count">${au?'🔍 Audit na bilang ni Owner ('+au+' item)':'🔢 Araw-araw na bilang ('+ar+' item)'}</button>
+    <div class="sp"></div>` : ''; })()}
     <button class="ghost" id="cr-dlv">🚚 Delivery mula sa supplier</button>
     <div class="sp"></div>
     <button class="ghost" id="cr-proc">🔪 Proseso ng stock</button>
@@ -1593,7 +1601,8 @@ async function loadShiftMe(){
   const r = await call('shift_me', {});
   if(r && r.ok){ shiftMe = {in:r.in||null, out:r.out||null,
                             kulang:Array.isArray(r.bilang_kulang)?r.bilang_kulang:[],   // L344
-                            padalaLampas:Array.isArray(r.padala_lampas)?r.padala_lampas:[]}; }   // L346
+                            padalaLampas:Array.isArray(r.padala_lampas)?r.padala_lampas:[],   // L346
+                            audit:Array.isArray(r.audit_kulang)?r.audit_kulang:[]}; }   // L350
   else if(shiftMe===null){
     // PALYADO ANG PAGTATANONG — walang signal, o luma pa ang server.
     // Huwag itago ang TIME IN: kapag itinago, WALA siyang mapipindot at
@@ -1928,8 +1937,16 @@ function viewShiftBar(){
       <p class="hint">${pl.map(x=>'Padala ni '+esc(x.by_name||'?')+' · '+esc(x.ipinadala||'')).join('<br>')}</p>
       <button id="sh-dala" style="background:var(--harang, #C1432E);">📦 Buksan ang DALA</button>
     </div>` : '';
+  // L350 — AUDIT ni Owner: PULA, humaharang.
+  const au=(shiftMe.audit||[]);
+  const auditCard = (!labas && au.length) ? `<div class="card" style="border:2px solid var(--harang, #C1432E);">
+      <h2 style="color:var(--harang, #C1432E); margin-top:0;">🔍 AUDIT NI OWNER — ${au.length} item</h2>
+      <p class="hint">Ipinabibilang ni Owner <b>ngayon</b>. Bilangin ang totoong nasa tindahan.
+        <b>Hindi ka makakapag-TIME OUT</b> hangga't hindi ito tapos.</p>
+      <button id="sh-aud" style="background:var(--harang, #C1432E);">🔍 Bilangin ngayon</button>
+    </div>` : '';
   if(!labas){
-    return padalaCard + bilangCard + `<div class="line" style="padding:7px 12px; background:rgba(22,160,133,.12);
+    return auditCard + padalaCard + bilangCard + `<div class="line" style="padding:7px 12px; background:rgba(22,160,133,.12);
         border-bottom:1px solid var(--line);">
       <span>✅ TIME IN <b>${shiftOras(pasok.oras)}</b>${pasok.hinihintay?' <span class="hint">(ipapadala pa)</span>':''}
         ${pasok.may_litrato===false?' <span class="hint">⚠️ walang litrato</span>':''}</span>
@@ -2272,9 +2289,6 @@ function bind(){
     const nm=id=>((X.ings||[]).find(i=>i.id===id)||{}).name||id;
     if(kind==='xfer'){
       if(!xTo){ toast('Saan ipapadala? Pumili muna.'); return; }
-      const lampas=L.filter(l=>l.qty > Number(((X.ings||[]).find(i=>i.id===l.ingredient_id)||{}).hawak||0));
-      if(lampas.length && !confirm('MAS MARAMI SA HAWAK ayon sa sistema:\n\n'+lampas.map(l=>'• '+nm(l.ingredient_id)+': '+l.qty).join('\n')
-        +'\n\nMakikita ito ni Owner. Ituloy?')) return;
     }
     const toName=((X.stores||[]).find(t=>t.id===xTo)||{}).name||'';
     if(!confirm((kind==='req'?'Ipadala ang hiling sa Tinago?':'Ipadala sa '+toName+'?')+'\n\n'
@@ -2357,7 +2371,7 @@ function bind(){
   // --- bilang ng hawak ---
   on('cr-count', async()=>{
     await loadCountList();
-    countAraw=false;
+    countAraw=((shiftMe&&shiftMe.audit)||[]).length ? 'audit' : true;   // L350 — ang inutos lang
     carryMode='count'; countDraft={}; countNote=''; countResult=null; render();
   });
   on('cnt-cancel', ()=>{ carryMode=null; countAraw=false; countDraft={}; countResult=null; render(); });
@@ -2369,7 +2383,7 @@ function bind(){
   if(cntNote) cntNote.addEventListener('input',()=>{ countNote=cntNote.value; });
   on('cnt-save', async()=>{
     if(busy) return;
-    const cl2=(countList||[]).filter(x=>!countAraw || x.araw_araw);   // L344
+    const cl2=(countList||[]).filter(cntIpakita);   // L344, L350
     const lines=cl2.map(x=>{
       const raw=countDraft[x.ingredient_id];
       return {ingredient_id:x.ingredient_id, qty: (raw===undefined||raw==='') ? 0 : Number(raw)};
@@ -2500,7 +2514,14 @@ function bind(){
   on('sh-cnt', buksanAraw);
   const buksanDala=async()=>{ route='carry'; carryMode=null; render(); await loadCarry(); };   // L346
   on('sh-dala', buksanDala);
+  const buksanAudit=async()=>{   // L350
+    await loadCountList();
+    route='carry'; carryMode='count'; countAraw='audit'; countDraft={}; countNote=''; countResult=null; render();
+  };
+  on('sh-aud', buksanAudit);
   on('sh-out', ()=>{
+    const au=(shiftMe&&shiftMe.audit)||[];
+    if(au.length){ toast('Hindi pa makakapag-TIME OUT: tapusin muna ang AUDIT na bilang ni Owner ('+au.length+' item).', 6000); buksanAudit(); return; }
     const pl=(shiftMe&&shiftMe.padalaLampas)||[];
     if(pl.length){ toast('Hindi pa makakapag-TIME OUT: tanggapin o tanggihan muna ang '+pl.length+' padala na lampas 2 araw.', 6000); buksanDala(); return; }
     const k=(shiftMe&&shiftMe.kulang)||[];
