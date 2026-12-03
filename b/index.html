@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <meta name="theme-color" content="#1b3a2f">
 <title>Palaruan Branch</title>
-<!-- APP_VERSION_MARK: v2026.12.03-L344 -->
+<!-- APP_VERSION_MARK: v2026.12.03-L345 -->
 <!--
   PALARUAN BRANCH APP — isang file, lahat ng branch.
 
@@ -111,7 +111,7 @@ button.sm{padding:9px 10px;font-size:13px;width:auto}
    KONEKSYON — isang address lamang. Walang susi ng database dito.
    ============================================================ */
 const API = 'https://bipeeundccfcntgzwkkk.supabase.co/functions/v1/branch';
-const APP_VERSION = 'v2026.12.03-L344';
+const APP_VERSION = 'v2026.12.03-L345';
 
 const LS = {
   get(k, d){ try{ const v=localStorage.getItem('blv_'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
@@ -956,7 +956,14 @@ function viewRecv(kind){
       <label>Dami na dumating (${esc(ing.unit||'')})</label>
       <input id="rv-qty" inputmode="decimal" placeholder="0" autocomplete="off">
       <label>Supplier</label>
-      <input id="rv-sup" placeholder="hal. pangalan ng supplier" autocomplete="off">
+      ${(()=>{ // L345 — ang listahan ni Gina; ang dating supplier ng sangkap ang napili na
+        const L=(R.suppliers||[]); const pre=ing.supplier&&L.includes(ing.supplier)?ing.supplier:'';
+        return `<select id="rv-sup-sel">
+          <option value="">— Pumili ng supplier —</option>
+          ${L.map(x=>`<option value="${esc(x)}" ${x===pre?'selected':''}>${esc(x)}</option>`).join('')}
+          <option value="__new__" ${L.length?'':'selected'}>+ Bagong supplier…</option>
+        </select>
+        <input id="rv-sup" placeholder="Pangalan ng bagong supplier" autocomplete="off" style="${L.length?'display:none':''}">`; })()}
       <label>Tala (opsyonal)</label>
       <input id="rv-note" placeholder="hal. may sira, kulang" autocomplete="off">
       <div class="sp"></div>
@@ -2294,6 +2301,12 @@ function bind(){
   on('cr-proc', ()=>rvGo('proc'));
   on('rv-back', ()=>{ carryMode=null; recvPick=null; recvQ=''; render(); });
   on('rv-unpick', ()=>{ recvPick=null; render(); });
+  const rvSel=document.getElementById('rv-sup-sel');
+  if(rvSel) rvSel.addEventListener('change',()=>{   // L345 — walang render: hindi mawawala ang tinipang dami
+    const t=document.getElementById('rv-sup'); if(!t) return;
+    t.style.display = rvSel.value==='__new__' ? '' : 'none';
+    if(rvSel.value==='__new__') t.focus();
+  });
   const rvBindPick=()=>document.querySelectorAll('[data-rvpick]').forEach(b=>b.addEventListener('click',()=>{
     recvPick=b.dataset.rvpick; render(); }));
   rvBindPick();
@@ -2311,8 +2324,9 @@ function bind(){
     if(carryMode==='dlv'){
       const qty=Number(v('rv-qty'));
       if(!isFinite(qty) || qty<=0){ toast('Ilagay ang dami.'); return; }
-      const sup=v('rv-sup');
-      if(!sup){ toast('Ilagay ang supplier.'); return; }
+      const sel=document.getElementById('rv-sup-sel');
+      const sup=(sel && sel.value && sel.value!=='__new__') ? sel.value : v('rv-sup');
+      if(!sup){ toast('Pumili o ilagay ang supplier.'); return; }
       if(!confirm('Itala ang delivery?\n\n'+ing.name+' — '+qty+' '+(ing.unit||'')+'\nSupplier: '+sup)) return;
       enqueue('dlv', {id:'bdl_'+uid(), ingredient_id:ing.id, qty, supplier:sup, note});
     } else {
