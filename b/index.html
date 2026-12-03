@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <meta name="theme-color" content="#1b3a2f">
 <title>Palaruan Branch</title>
-<!-- APP_VERSION_MARK: v2026.12.03-L343 -->
+<!-- APP_VERSION_MARK: v2026.12.03-L344 -->
 <!--
   PALARUAN BRANCH APP — isang file, lahat ng branch.
 
@@ -21,7 +21,8 @@
 :root{
   --bg:#f4f1ea; --card:#fff; --ink:#1d2721; --ink-soft:#6b7a70;
   --line:#e3ded2; --brand:#1b3a2f; --accent:#c8752b;
-  --ok:#2f7d51; --warn:#b8791f; --bad:#C25E14;   /* L341 — orange: walang humaharang sa logout dito */
+  --ok:#2f7d51; --warn:#b8791f; --bad:#C25E14;   /* L341 — orange: hindi humaharang */
+  --harang:#C1432E;                              /* L344 — pula: humaharang sa TIME OUT */
 }
 *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0}
@@ -110,7 +111,7 @@ button.sm{padding:9px 10px;font-size:13px;width:auto}
    KONEKSYON — isang address lamang. Walang susi ng database dito.
    ============================================================ */
 const API = 'https://bipeeundccfcntgzwkkk.supabase.co/functions/v1/branch';
-const APP_VERSION = 'v2026.12.03-L343';
+const APP_VERSION = 'v2026.12.03-L344';
 
 const LS = {
   get(k, d){ try{ const v=localStorage.getItem('blv_'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
@@ -205,6 +206,9 @@ let countList      = null;                  // bilang ng hawak: pangalan lang di
 let countDraft     = {};                    // ang tinipa nilang bilang
 let countNote      = '';                    // tala ng nagbilang
 let countResult    = null;                  // pagkakaiba, ipinapakita PAGKATAPOS isumite
+// L344 — ARAW-ARAW NA BILANG NA PINILI NG MAY-ARI. Bibilangin sa pagbukas;
+// hindi makakapag-TIME OUT hangga't hindi tapos.
+let countAraw      = false;                 // true = ang napili lang ang bibilangin
 let balikDraft     = {};
 let rcvDraft       = {};
 let carryMode      = null;                  // null | 'balik' | 'rcv:<id>' | 'dlv' | 'proc'
@@ -1120,15 +1124,15 @@ function viewCarry(){
         <button class="ghost" id="cnt-done">Tapos na</button>
       </div>`;
     }
-    const cl=countList||[];
+    const cl=(countList||[]).filter(x=>!countAraw || x.araw_araw);   // L344
     return `<div class="card">
-      <h2>Bilangin ang hawak namin</h2>
+      <h2>${countAraw?'🔢 Araw-araw na bilang':'Bilangin ang hawak namin'}</h2>
       <p class="hint">Ilagay ang <b>totoong nabilang</b> sa bawat isa.
         <b>Hindi ipapakita kung ano ang sabi ng sistema</b> — ang totoo ang kailangan,
         hindi ang tamang sagot. Lalabas ang pagkakaiba pagkatapos isumite.
         <br>Hindi ito nagpapalit ng stock: si Owner ang magpapasya.</p>
       ${cl.length ? cl.map(x=>`<div class="line">
-          <span style="flex:1; min-width:0">${esc(x.name)}<br><span class="hint">${esc(x.unit||'')}</span></span>
+          <span style="flex:1; min-width:0">${x.araw_araw&&!countAraw?'📌 ':''}${esc(x.name)}<br><span class="hint">${esc(x.unit||'')}</span></span>
           <input inputmode="decimal" data-cnt="${esc(x.ingredient_id)}"
             value="${countDraft[x.ingredient_id]!=null?esc(String(countDraft[x.ingredient_id])):''}"
             placeholder="0" style="flex:0 0 110px; max-width:110px; margin:0; text-align:right">
@@ -1577,7 +1581,8 @@ function camCancel(){
 async function loadShiftMe(){
   if(!session) return;
   const r = await call('shift_me', {});
-  if(r && r.ok){ shiftMe = {in:r.in||null, out:r.out||null}; }
+  if(r && r.ok){ shiftMe = {in:r.in||null, out:r.out||null,
+                            kulang:Array.isArray(r.bilang_kulang)?r.bilang_kulang:[]}; }   // L344
   else if(shiftMe===null){
     // PALYADO ANG PAGTATANONG — walang signal, o luma pa ang server.
     // Huwag itago ang TIME IN: kapag itinago, WALA siyang mapipindot at
@@ -1893,8 +1898,18 @@ function viewShiftBar(){
       <button id="sh-in" style="background:var(--bad);">📷 TIME IN</button>
     </div>`;
   }
+  // L344 — PULA dahil humaharang ito sa TIME OUT.
+  const kulang=(shiftMe.kulang||[]);
+  const bilangCard = (!labas && kulang.length) ? `<div class="card" style="border:2px solid var(--harang, #C1432E);">
+      <h2 style="color:var(--harang, #C1432E); margin-top:0;">🔢 BILANGIN MUNA — ${kulang.length} item</h2>
+      <p class="hint">Pinili ni Owner na bilangin ito <b>araw-araw pagbukas</b>.
+        <b>Hindi ka makakapag-TIME OUT</b> hangga't hindi ito tapos.
+        Hindi ipapakita ang sabi ng sistema — ang totoong nabilang ang ilagay.</p>
+      <p class="hint">${kulang.map(x=>esc(x.name)).join(', ')}</p>
+      <button id="sh-cnt" style="background:var(--harang, #C1432E);">🔢 Bilangin ngayon</button>
+    </div>` : '';
   if(!labas){
-    return `<div class="line" style="padding:7px 12px; background:rgba(22,160,133,.12);
+    return bilangCard + `<div class="line" style="padding:7px 12px; background:rgba(22,160,133,.12);
         border-bottom:1px solid var(--line);">
       <span>✅ TIME IN <b>${shiftOras(pasok.oras)}</b>${pasok.hinihintay?' <span class="hint">(ipapadala pa)</span>':''}
         ${pasok.may_litrato===false?' <span class="hint">⚠️ walang litrato</span>':''}</span>
@@ -2315,10 +2330,11 @@ function bind(){
   // --- bilang ng hawak ---
   on('cr-count', async()=>{
     await loadCountList();
+    countAraw=false;
     carryMode='count'; countDraft={}; countNote=''; countResult=null; render();
   });
-  on('cnt-cancel', ()=>{ carryMode=null; countDraft={}; countResult=null; render(); });
-  on('cnt-done', ()=>{ carryMode=null; countDraft={}; countResult=null; countList=null; render(); });
+  on('cnt-cancel', ()=>{ carryMode=null; countAraw=false; countDraft={}; countResult=null; render(); });
+  on('cnt-done', ()=>{ carryMode=null; countAraw=false; countDraft={}; countResult=null; countList=null; render(); });
   document.querySelectorAll('[data-cnt]').forEach(inp=>inp.addEventListener('input',()=>{
     countDraft[inp.dataset.cnt]=inp.value;
   }));
@@ -2326,13 +2342,14 @@ function bind(){
   if(cntNote) cntNote.addEventListener('input',()=>{ countNote=cntNote.value; });
   on('cnt-save', async()=>{
     if(busy) return;
-    const lines=(countList||[]).map(x=>{
+    const cl2=(countList||[]).filter(x=>!countAraw || x.araw_araw);   // L344
+    const lines=cl2.map(x=>{
       const raw=countDraft[x.ingredient_id];
       return {ingredient_id:x.ingredient_id, qty: (raw===undefined||raw==='') ? 0 : Number(raw)};
     });
     if(!lines.length){ toast('Walang bibilangin.'); return; }
     if(lines.some(l=>!isFinite(l.qty) || l.qty<0)){ toast('May maling dami.'); return; }
-    const blangko=(countList||[]).filter(x=>countDraft[x.ingredient_id]===undefined || countDraft[x.ingredient_id]==='');
+    const blangko=cl2.filter(x=>countDraft[x.ingredient_id]===undefined || countDraft[x.ingredient_id]==='');
     if(blangko.length && !confirm(blangko.length+' ang walang nailagay — ituturing na ZERO.\n\n'
       +blangko.slice(0,8).map(x=>'• '+x.name).join('\n')+(blangko.length>8?'\n…':'')+'\n\nTama ba?')) return;
     if(!confirm('Isumite ang bilang?\n\nHindi ito magpapalit ng stock — si Owner ang magpapasya.')) return;
@@ -2341,6 +2358,7 @@ function bind(){
     busy=false;
     if(!r || !r.ok){ toast((r&&r.reason)||'Hindi naitala. Kailangan ng signal dito.', 5000); return; }
     countResult=r; render();
+    loadShiftMe();   // L344 — mawawala ang pulang harang kapag tapos na
   });
   on('rcv-cancel', ()=>{ carryMode=null; rcvDraft={}; render(); });
   document.querySelectorAll('[data-rcvgo]').forEach(b=>b.addEventListener('click',()=>{
@@ -2432,7 +2450,16 @@ function bind(){
   // TIME IN / TIME OUT — tatlong pindutan, iisang daan.
   on('sh-in',  ()=>shiftCapture('in'));
   on('sh-in2', ()=>shiftCapture('in'));
-  on('sh-out', ()=>{ if(confirm('TIME OUT na?\n\nMagpipicture ka, at iyon ang '
+  // L344 — ang araw-araw na bilang muna bago ang TIME OUT.
+  const buksanAraw=async()=>{
+    await loadCountList();
+    route='carry'; carryMode='count'; countAraw=true; countDraft={}; countNote=''; countResult=null; render();
+  };
+  on('sh-cnt', buksanAraw);
+  on('sh-out', ()=>{
+    const k=(shiftMe&&shiftMe.kulang)||[];
+    if(k.length){ toast('Hindi pa makakapag-TIME OUT: bilangin muna ang '+k.length+' item na pinili ni Owner.', 6000); buksanAraw(); return; }
+    if(confirm('TIME OUT na?\n\nMagpipicture ka, at iyon ang '
       +'oras ng pag-uwi mo.')) shiftCapture('out'); });
   document.querySelectorAll('[data-ckclear]').forEach(b=>b.addEventListener('click',()=>
     ckSet(b.dataset.ckclear,'clear')));
