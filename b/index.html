@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <meta name="theme-color" content="#1b3a2f">
 <title>Palaruan Branch</title>
-<!-- APP_VERSION_MARK: v2026.12.04-L355 -->
+<!-- APP_VERSION_MARK: v2026.12.04-L358 -->
 <!--
   PALARUAN BRANCH APP — isang file, lahat ng branch.
 
@@ -111,7 +111,7 @@ button.sm{padding:9px 10px;font-size:13px;width:auto}
    KONEKSYON — isang address lamang. Walang susi ng database dito.
    ============================================================ */
 const API = 'https://bipeeundccfcntgzwkkk.supabase.co/functions/v1/branch';
-const APP_VERSION = 'v2026.12.04-L355';
+const APP_VERSION = 'v2026.12.04-L358';
 
 const LS = {
   get(k, d){ try{ const v=localStorage.getItem('blv_'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
@@ -246,6 +246,7 @@ let talaTab        = 'log';                 // 'log' | 'open' | 'close' | 'dala'
 let careList       = null;                  // galing sa server (care_list)
 let careDraft      = {};                    // {id: paliwanag na tinitipa}
 let careNk         = {};                    // {id: true} — kinumpirmang naipaliwanag na ng supervisor
+let careHarangIds  = null;                  // L355c — ang CARE na humaharang na sa TIME OUT (hindi bago ngayong araw)
 // Ang uri ng tala. Ikaw ang nagsabi ng halimbawa: "may sulat na natanggap".
 const LOG_KINDS = [
   ['sulat',   '📨', 'Sulat / dokumento'],
@@ -1239,31 +1240,86 @@ const ESC = {
 };
 function encLine(s){ return Array.from(new TextEncoder().encode(s+'\n')); }
 
+const PRINTER_SERVICES = [
+  {s:'000018f0-0000-1000-8000-00805f9b34fb', c:'00002af1-0000-1000-8000-00805f9b34fb'},
+  {s:'0000ff00-0000-1000-8000-00805f9b34fb', c:'0000ff02-0000-1000-8000-00805f9b34fb'},
+  {s:'e7810a71-73ae-499d-8c15-faa9aef0c3f2', c:'bef8d6c9-9c21-4c9e-b632-bd58c1009f9f'},
+  {s:'49535343-fe7d-4ae5-8fa9-9fafd205e455', c:'49535343-8841-43f4-a8d4-ecbe34729bb3'}
+];
+// L358 — Owner (Dis 4): "nadidisconnect daw madalas ang printer ... di nya
+// napiprint." Ang dahilan: kapag naputol ang Bluetooth (natutulog ang printer o
+// ang telepono), ang lumang code ay nagbubukas ULIT ng pagpili ng device — na
+// hindi pinapayagan ng Chrome kapag hindi galing sa pindot, kaya tahimik na
+// pumapalya ang print. Ngayon: TAHIMIK na kumokonekta ulit sa PAREHONG printer
+// (walang pagpili), inuulit ang print kapag naputol sa gitna, at may "ping"
+// para hindi makatulog ang koneksyon habang bukas ang app.
+async function printerKonekta(dev){
+  const gatt = dev.gatt.connected ? dev.gatt : await dev.gatt.connect();
+  for(const t of PRINTER_SERVICES){
+    try{
+      const svc = await gatt.getPrimaryService(t.s);
+      const ch  = await svc.getCharacteristic(t.c);
+      printer = {dev, ch};
+      LS.set('printer_name', dev.name||'');
+      printerBantay(dev);
+      return printer;
+    }catch(e){ /* subukan ang susunod */ }
+  }
+  return null;
+}
+function printerBantay(dev){
+  if(!dev || dev.__bantay) return;
+  dev.__bantay = true;
+  dev.addEventListener('gattserverdisconnected', ()=>{
+    // Subukang kumonekta ulit nang tahimik — tatlong beses, may pagitan.
+    let n=0;
+    const ulit=async()=>{
+      if(dev.gatt.connected || n>=3) return;
+      n++;
+      try{ await printerKonekta(dev); }catch(e){ setTimeout(ulit, 2000*n); }
+    };
+    setTimeout(ulit, 1000);
+  });
+}
+// Kumonekta nang WALANG pagpili ng device: ang dating printer, o ang
+// pinayagan na noon (getDevices, kung meron sa Chrome na ito).
+async function printerTahimik(){
+  if(printer && printer.dev && printer.dev.gatt.connected) return printer;
+  let dev = printer && printer.dev;
+  try{
+    if(!dev && navigator.bluetooth && navigator.bluetooth.getDevices){
+      const ds = await navigator.bluetooth.getDevices();
+      const nm = LS.get('printer_name','');
+      dev = ds.find(d=>nm && d.name===nm) || (ds.length===1 ? ds[0] : null);
+    }
+  }catch(e){ dev = dev || null; }
+  if(!dev) return null;
+  for(let i=0;i<2;i++){
+    try{ const p = await printerKonekta(dev); if(p) return p; }catch(e){}
+    await new Promise(r=>setTimeout(r, 700));
+  }
+  return null;
+}
+let printerNagpi = false;   // habang nagpi-print: walang ping
+setInterval(async()=>{
+  if(!session || printerNagpi || !printer || !printer.dev) return;
+  try{
+    if(!printer.dev.gatt.connected){ await printerTahimik(); return; }
+    await printer.ch.writeValueWithoutResponse(new Uint8Array([0x00]));   // ping, walang ipiniprint
+  }catch(e){ /* susubukan ulit mamaya */ }
+}, 45000);
+
 async function connectPrinter(){
   if(!navigator.bluetooth){
     toast('Walang Bluetooth sa browser na ito. Kailangan ng Android Chrome.', 5000);
     return null;
   }
-  const SERVICES = [
-    {s:'000018f0-0000-1000-8000-00805f9b34fb', c:'00002af1-0000-1000-8000-00805f9b34fb'},
-    {s:'0000ff00-0000-1000-8000-00805f9b34fb', c:'0000ff02-0000-1000-8000-00805f9b34fb'},
-    {s:'e7810a71-73ae-499d-8c15-faa9aef0c3f2', c:'bef8d6c9-9c21-4c9e-b632-bd58c1009f9f'},
-    {s:'49535343-fe7d-4ae5-8fa9-9fafd205e455', c:'49535343-8841-43f4-a8d4-ecbe34729bb3'}
-  ];
   try{
     const dev = await navigator.bluetooth.requestDevice({
-      acceptAllDevices: true, optionalServices: SERVICES.map(x=>x.s)
+      acceptAllDevices: true, optionalServices: PRINTER_SERVICES.map(x=>x.s)
     });
-    const gatt = await dev.gatt.connect();
-    for(const t of SERVICES){
-      try{
-        const svc = await gatt.getPrimaryService(t.s);
-        const ch  = await svc.getCharacteristic(t.c);
-        printer = {dev, ch};
-        LS.set('printer_name', dev.name||'');
-        return printer;
-      }catch(e){ /* subukan ang susunod */ }
-    }
+    const p = await printerKonekta(dev);
+    if(p){ toast('✓ Nakakonekta ang printer: '+(dev.name||''), 3000); return p; }
     toast('Hindi makilala ang printer na ito.', 4000);
   }catch(e){
     if(e && e.name!=='NotFoundError') toast('Hindi nakakonekta: '+(e.message||''), 4000);
@@ -1272,8 +1328,13 @@ async function connectPrinter(){
 }
 
 async function printStub(order){
-  if(!printer || !printer.dev.gatt.connected){
-    if(!await connectPrinter()) return false;
+  if(!await printerTahimik()){
+    // Walang dating printer na makokonekta nang tahimik: pagpili ng device
+    // (gumagana lang kapag galing sa pindot).
+    if(!await connectPrinter()){
+      toast('⚠️ Hindi na-print — hindi makakonekta ang printer. Nakatala ang order. Buksan ang printer, tapos "Iba pa" → Reprint.', 7000);
+      return false;
+    }
   }
   const L = [];
   const push = a => a.forEach(b=>L.push(b));
@@ -1313,17 +1374,26 @@ async function printStub(order){
 
   // 20 byte kada padala — iyon ang kayang tanggapin ng murang BLE printer.
   const bytes = new Uint8Array(L);
+  printerNagpi = true;
   try{
-    for(let i=0;i<bytes.length;i+=20){
-      await printer.ch.writeValueWithoutResponse(bytes.slice(i, i+20));
-      await new Promise(r=>setTimeout(r, 22));
+    // L358 — kapag naputol sa gitna: kumonekta ulit nang tahimik at ULITIN
+    // ang buong stub (isang beses), para hindi kalahati ang lumabas.
+    for(let subok=0; subok<2; subok++){
+      try{
+        for(let i=0;i<bytes.length;i+=20){
+          await printer.ch.writeValueWithoutResponse(bytes.slice(i, i+20));
+          await new Promise(r=>setTimeout(r, 22));
+        }
+        return true;
+      }catch(e){
+        console.error('print', e);
+        if(subok===0 && await printerTahimik()) continue;
+        toast('⚠️ Hindi na-print. Nakatala ang order. "Iba pa" → Reprint.', 6000);
+        return false;
+      }
     }
-    return true;
-  }catch(e){
-    console.error('print', e);
-    toast('Hindi na-print. May Reprint sa ilalim.', 4000);
     return false;
-  }
+  }finally{ printerNagpi = false; }
 }
 
 /* ============================================================
@@ -1612,7 +1682,10 @@ async function loadShiftMe(){
                             kulang:Array.isArray(r.bilang_kulang)?r.bilang_kulang:[],   // L344
                             padalaLampas:Array.isArray(r.padala_lampas)?r.padala_lampas:[],   // L346
                             audit:Array.isArray(r.audit_kulang)?r.audit_kulang:[],   // L350
-                            care:Array.isArray(r.care_kulang)?r.care_kulang:[]}; }   // L355
+                            care:Array.isArray(r.care_kulang)?r.care_kulang:[],   // L355
+                            careHarang:Array.isArray(r.care_harang)?r.care_harang:[]};   // L355c
+                 // L355c — itala na NAKITA niya (ito ang simula ng bilang ng araw).
+                 if(shiftMe.care.length && careList===null) setTimeout(loadCare,0); }
   else if(shiftMe===null){
     // PALYADO ANG PAGTATANONG — walang signal, o luma pa ang server.
     // Huwag itago ang TIME IN: kapag itinago, WALA siyang mapipindot at
@@ -1961,7 +2034,9 @@ function viewShiftBar(){
   const careAbiso = (!labas && route!=='staff') ? careLahat().filter(c=>!careNakita(c.id)).map(c=>`<div class="card" style="border:2px solid var(--harang, #C62828);">
       <h2 style="color:var(--harang, #C62828); margin-top:0;">📋 MAY CARE KA — SAGUTIN NGAYON</h2>
       <p class="hint"><b>${esc(c.reference_no||'')}</b> · ${esc(c.subject||'')}</p>
-      <p class="hint"><b>Hindi ka makakapag-TIME OUT</b> hangga't hindi mo ito nasasagot sa <b>👤 Staff</b>.</p>
+      <p class="hint">${careHumaharang(c.id)
+        ? `<b>Hindi ka makakapag-TIME OUT</b> hangga't hindi mo ito nasasagot sa <b>👤 Staff</b>.`
+        : `Bago lang ito ngayong araw — pwede mo itong sagutin <b>ngayon o bukas</b>. Simula bukas, <b>hindi ka na makakapag-TIME OUT</b> hangga't hindi nasasagot.`}</p>
       <button data-caresagot="${esc(c.id)}" style="background:var(--harang, #C62828);">📝 Sagutin ngayon</button>
       <div class="sp"></div>
       <button class="ghost" data-carenakita="${esc(c.id)}">👁 NAKITA KO NA</button>
@@ -1988,13 +2063,23 @@ function careLahat(){
   return (shiftMe && Array.isArray(shiftMe.care)) ? shiftMe.care : [];
 }
 function careBilang(){ return careLahat().length; }
+// L355c — Owner (Dis 4): ang CARE na bago lang ngayong araw (ginawa ngayon, o
+// ngayon lang nakita) ay HINDI pa humaharang: pwede niyang sagutin ngayon o bukas.
+function careHarangLahat(){
+  const ids = Array.isArray(careHarangIds) ? careHarangIds
+            : ((shiftMe && Array.isArray(shiftMe.careHarang)) ? shiftMe.careHarang : []);
+  return careLahat().filter(c=>ids.includes(c.id));
+}
+function careHumaharang(id){ return careHarangLahat().some(c=>c.id===id); }
 function careSusi(){ return 'care_nakita_'+((session&&session.staff_name)||'')+'_'+businessDate(); }
 function careNakita(id){ const m=LS.get(careSusi(),{}); return !!(m&&m[id]); }
 function careMarkaNakita(id){ const m=LS.get(careSusi(),{})||{}; m[id]=1; LS.set(careSusi(), m); }
 async function loadCare(){
   if(!session) return;
   const r = await call('care_list', {});
-  if(r && r.ok){ careList = Array.isArray(r.care) ? r.care : []; if(route==='staff') render(); }
+  if(r && r.ok){ careList = Array.isArray(r.care) ? r.care : [];
+                 careHarangIds = Array.isArray(r.harang) ? r.harang : [];
+                 if(route==='staff' || careList.length) render(); }
   else if(r && !r.offline && careList===null){ careList = careLahat().slice(); if(route==='staff') render(); }
 }
 function viewStaff(){
@@ -2005,7 +2090,9 @@ function viewStaff(){
     <p class="hint">✓ Wala kang CARE na kailangang sagutin.</p></div>`;
   return `<div class="card" style="border:2px solid var(--harang, #C62828);">
     <h2 style="color:var(--harang, #C62828); margin-top:0;">📋 ${L.length} CARE — KAILANGANG SAGUTIN</h2>
-    <p class="hint"><b>Hindi ka makakapag-TIME OUT</b> hangga't hindi mo nasasagot.</p></div>`
+    <p class="hint">${careHarangLahat().length
+      ? `<b>Hindi ka makakapag-TIME OUT</b> hangga't hindi mo nasasagot.`
+      : `Bago lang ito ngayong araw — pwede mong sagutin <b>ngayon o bukas</b>. Simula bukas, <b>hindi ka na makakapag-TIME OUT</b> hangga't hindi nasasagot.`}</p></div>`
   + L.map(c=>{
     const id=String(c.id), nk=!!careNk[id];
     return `<div class="card">
@@ -2113,7 +2200,8 @@ function bind(){
     session={token:r.session_token, store_id:r.store_id, staff_name:r.staff_name,
              must_change:!!r.must_change, at:Date.now()};
     lastTouch=Date.now(); loadWho();
-    careList=null; careDraft={}; careNk={};   // L355 — bagong tao, bagong CARE
+    careList=null; careHarangIds=null; careDraft={}; careNk={};   // L355 — bagong tao, bagong CARE
+    setTimeout(()=>{ printerTahimik().catch(()=>{}); }, 1500);   // L358
     LS.set('session', session);
     await loadMenu();
     await refreshState();
@@ -2620,8 +2708,13 @@ function bind(){
     }
   }));
   on('sh-out', ()=>{
-    const cr=careLahat();   // L355
+    const cr=careHarangLahat();   // L355 / L355c
     if(cr.length){ toast('Hindi pa makakapag-TIME OUT: sagutin muna ang '+cr.length+' CARE mo sa 👤 Staff.', 6000); buksanStaff(); return; }
+    const bago=careLahat();
+    if(bago.length && confirm('May CARE ka na hindi pa nasasagot: '+bago.map(c=>c.reference_no||'').join(', ')
+        +'\n\nBago lang ito ngayong araw, kaya pwede mo itong sagutin ngayon o bukas.'
+        +'\nSimula bukas, hindi ka na makakapag-TIME OUT hangga\'t hindi nasasagot.'
+        +'\n\nOK = Sagutin ngayon\nCancel = Bukas na lang (ituloy ang TIME OUT)')){ buksanStaff(); return; }
     const au=(shiftMe&&shiftMe.audit)||[];
     if(au.length){ toast('Hindi pa makakapag-TIME OUT: tapusin muna ang AUDIT na bilang ni Owner ('+au.length+' item).', 6000); buksanAudit(); return; }
     const pl=(shiftMe&&shiftMe.padalaLampas)||[];
@@ -2735,7 +2828,7 @@ function bind(){
        && !confirm('HINDI KA PA NAKA-TIME OUT.\n\nMag-logout pa rin?\n\n'
                   +'Kung uuwi ka na, i-cancel mo ito at pindutin muna ang TIME OUT.')) return;
     session=null; LS.del('session'); route='pos'; window.__whoTried=false;
-    shiftMe=null; careList=null; careDraft={}; careNk={}; render();
+    shiftMe=null; careList=null; careHarangIds=null; careDraft={}; careNk={}; render();
   });
 }
 
