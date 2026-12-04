@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <meta name="theme-color" content="#1b3a2f">
 <title>Palaruan Branch</title>
-<!-- APP_VERSION_MARK: v2026.12.04-L358 -->
+<!-- APP_VERSION_MARK: v2026.12.04-L359 -->
 <!--
   PALARUAN BRANCH APP — isang file, lahat ng branch.
 
@@ -111,7 +111,7 @@ button.sm{padding:9px 10px;font-size:13px;width:auto}
    KONEKSYON — isang address lamang. Walang susi ng database dito.
    ============================================================ */
 const API = 'https://bipeeundccfcntgzwkkk.supabase.co/functions/v1/branch';
-const APP_VERSION = 'v2026.12.04-L358';
+const APP_VERSION = 'v2026.12.04-L359';
 
 const LS = {
   get(k, d){ try{ const v=localStorage.getItem('blv_'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
@@ -246,6 +246,7 @@ let talaTab        = 'log';                 // 'log' | 'open' | 'close' | 'dala'
 let careList       = null;                  // galing sa server (care_list)
 let careDraft      = {};                    // {id: paliwanag na tinitipa}
 let careNk         = {};                    // {id: true} — kinumpirmang naipaliwanag na ng supervisor
+let schedMe        = null;                  // L359 — ang schedule ng NAKA-LOGIN lang
 let careHarangIds  = null;                  // L355c — ang CARE na humaharang na sa TIME OUT (hindi bago ngayong araw)
 // Ang uri ng tala. Ikaw ang nagsabi ng halimbawa: "may sulat na natanggap".
 const LOG_KINDS = [
@@ -1471,8 +1472,9 @@ function render(){
     }
   }
   else if(route==='staff'){   // L355
-    html = viewStaff();
+    html = viewStaff() + viewSched();
     if(careList===null && navigator.onLine) setTimeout(loadCare,0);
+    if((schedMe===null || (schedMe.at && Date.now()-schedMe.at>600000)) && navigator.onLine) setTimeout(loadSched,0);   // L359
   }
   else html = viewMore();
   // ANG BABALA NG TIME IN — nasa ITAAS ng kahit anong tab, hindi nakatago
@@ -2082,6 +2084,31 @@ async function loadCare(){
                  if(route==='staff' || careList.length) render(); }
   else if(r && !r.offline && careList===null){ careList = careLahat().slice(); if(route==='staff') render(); }
 }
+// L359 — Owner (Dis 4): "yung schedule, ibigay mo din sa STAFF ng BRANCH app.
+// Ibigay mo lang yung schedule ng nakalogin." Ang server ang pumipili: ang
+// session lang ang batayan, kaya hindi makukuha ang schedule ng iba.
+const SCHED_ARAW=['Lun','Mar','Miy','Huw','Biy','Sab','Lin'];
+async function loadSched(){
+  if(!session) return;
+  const r = await call('sched_me', {});
+  if(r && r.ok){ schedMe = {name:r.name, today:r.today, weeks:Array.isArray(r.weeks)?r.weeks:[], at:Date.now()}; if(route==='staff') render(); }
+  else if(r && !r.offline && schedMe===null){ schedMe = {weeks:[], err:(r&&r.reason)||'Hindi makuha.'}; if(route==='staff') render(); }
+}
+function viewSched(){
+  const nm=(session&&session.staff_name)||'';
+  if(schedMe===null) return `<div class="card"><h2>📅 Schedule ko</h2><p class="hint">Kinukuha…</p></div>`;
+  if(schedMe.err) return `<div class="card"><h2>📅 Schedule ko</h2><p class="hint">${esc(schedMe.err)}</p></div>`;
+  const W=schedMe.weeks||[];
+  if(!W.length) return `<div class="card"><h2>📅 Schedule ko</h2><p class="hint">Wala pang schedule para kay ${esc(nm)}.</p></div>`;
+  const today=schedMe.today||'';
+  const md=d=>{ const x=new Date(String(d||'')+'T00:00:00'); return isNaN(x) ? '' : (x.getMonth()+1)+'/'+x.getDate(); };
+  return `<div class="card"><h2>📅 Schedule ko — ${esc(schedMe.name||nm)}</h2>`
+    + W.map((w,i)=>`<p class="hint" style="margin:10px 0 2px;"><b>${i===0?'Ngayong linggo':'Susunod na linggo'}</b> ${md(w.week_start)?'('+esc(md(w.week_start))+')':''}</p>`
+      + (w.days||[]).map(d=>`<div class="line" style="${d.petsa===today?'background:rgba(22,160,133,.12); font-weight:700;':''}">
+          <span>${SCHED_ARAW[d.weekday]||''} ${esc(md(d.petsa))}${d.petsa===today?' · ngayon':''}</span>
+          <b>${d.off?'OFF':(d.shift?esc(d.shift):'<span class="hint">—</span>')}</b></div>`).join('')).join('')
+    + `<p class="hint" style="margin-top:8px;">Ang May-ari o Manager ang nag-aayos ng schedule.</p></div>`;
+}
 function viewStaff(){
   const nm=(session&&session.staff_name)||'';
   const L=careLahat();
@@ -2200,7 +2227,7 @@ function bind(){
     session={token:r.session_token, store_id:r.store_id, staff_name:r.staff_name,
              must_change:!!r.must_change, at:Date.now()};
     lastTouch=Date.now(); loadWho();
-    careList=null; careHarangIds=null; careDraft={}; careNk={};   // L355 — bagong tao, bagong CARE
+    careList=null; careHarangIds=null; careDraft={}; careNk={}; schedMe=null;   // L355 — bagong tao, bagong CARE
     setTimeout(()=>{ printerTahimik().catch(()=>{}); }, 1500);   // L358
     LS.set('session', session);
     await loadMenu();
@@ -2828,7 +2855,7 @@ function bind(){
        && !confirm('HINDI KA PA NAKA-TIME OUT.\n\nMag-logout pa rin?\n\n'
                   +'Kung uuwi ka na, i-cancel mo ito at pindutin muna ang TIME OUT.')) return;
     session=null; LS.del('session'); route='pos'; window.__whoTried=false;
-    shiftMe=null; careList=null; careHarangIds=null; careDraft={}; careNk={}; render();
+    shiftMe=null; careList=null; careHarangIds=null; careDraft={}; careNk={}; schedMe=null; render();
   });
 }
 
