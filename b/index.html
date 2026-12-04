@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <meta name="theme-color" content="#1b3a2f">
 <title>Palaruan Branch</title>
-<!-- APP_VERSION_MARK: v2026.12.04-L354 -->
+<!-- APP_VERSION_MARK: v2026.12.04-L355 -->
 <!--
   PALARUAN BRANCH APP — isang file, lahat ng branch.
 
@@ -111,7 +111,7 @@ button.sm{padding:9px 10px;font-size:13px;width:auto}
    KONEKSYON — isang address lamang. Walang susi ng database dito.
    ============================================================ */
 const API = 'https://bipeeundccfcntgzwkkk.supabase.co/functions/v1/branch';
-const APP_VERSION = 'v2026.12.04-L354';
+const APP_VERSION = 'v2026.12.04-L355';
 
 const LS = {
   get(k, d){ try{ const v=localStorage.getItem('blv_'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
@@ -242,6 +242,10 @@ let ckSent         = null;                  // naisumite na ngayong araw
 let ckPetsa        = null;
 let ckPack         = null;                  // ang laging dinadala
 let talaTab        = 'log';                 // 'log' | 'open' | 'close' | 'dala'
+// L355 — STAFF: ang CARE ng naka-login. Ang citation lang; kailangang sagutin.
+let careList       = null;                  // galing sa server (care_list)
+let careDraft      = {};                    // {id: paliwanag na tinitipa}
+let careNk         = {};                    // {id: true} — kinumpirmang naipaliwanag na ng supervisor
 // Ang uri ng tala. Ikaw ang nagsabi ng halimbawa: "may sulat na natanggap".
 const LOG_KINDS = [
   ['sulat',   '📨', 'Sulat / dokumento'],
@@ -1373,10 +1377,11 @@ function render(){
     return;
   }
   nav.style.display='flex';
+  const careN = careBilang();   // L355
   nav.innerHTML = [['pos','🧾','Order'],['kaha','💵','Kaha'],['carry','📦','Dala'],
-                   ['tala','📓','Tala'],['more','⋯','Iba pa']]
+                   ['tala','📓','Tala'],['staff','👤','Staff'],['more','⋯','Iba pa']]
     .map(([r,i,l])=>`<button class="${route===r?'on':''}" data-nav="${r}">
-      <span class="ic">${i}</span>${l}</button>`).join('');
+      <span class="ic">${i}</span>${l}${r==='staff'&&careN?` <b style="color:var(--harang, #C62828);">(${careN})</b>`:''}</button>`).join('');
 
   let html='';
   if(route==='pos')        html = (window.__payOpen ? viewPay() : viewPOS());
@@ -1394,6 +1399,10 @@ function render(){
       if((talaTab==='open'||talaTab==='close'||talaTab==='dala') && ckRows===null) setTimeout(loadTasks,0);
       if(talaTab==='dala' && ckPack===null) setTimeout(loadPack,0);
     }
+  }
+  else if(route==='staff'){   // L355
+    html = viewStaff();
+    if(careList===null && navigator.onLine) setTimeout(loadCare,0);
   }
   else html = viewMore();
   // ANG BABALA NG TIME IN — nasa ITAAS ng kahit anong tab, hindi nakatago
@@ -1602,7 +1611,8 @@ async function loadShiftMe(){
   if(r && r.ok){ shiftMe = {in:r.in||null, out:r.out||null,
                             kulang:Array.isArray(r.bilang_kulang)?r.bilang_kulang:[],   // L344
                             padalaLampas:Array.isArray(r.padala_lampas)?r.padala_lampas:[],   // L346
-                            audit:Array.isArray(r.audit_kulang)?r.audit_kulang:[]}; }   // L350
+                            audit:Array.isArray(r.audit_kulang)?r.audit_kulang:[],   // L350
+                            care:Array.isArray(r.care_kulang)?r.care_kulang:[]}; }   // L355
   else if(shiftMe===null){
     // PALYADO ANG PAGTATANONG — walang signal, o luma pa ang server.
     // Huwag itago ang TIME IN: kapag itinago, WALA siyang mapipindot at
@@ -1945,8 +1955,19 @@ function viewShiftBar(){
         <b>Hindi ka makakapag-TIME OUT</b> hangga't hindi ito tapos.</p>
       <button id="sh-aud" style="background:var(--harang, #C62828);">🔍 Bilangin ngayon</button>
     </div>` : '';
+  // L355 — ANG ABISO PAGKATAPOS NG TIME IN. PULA = kailangang gawin ngayong araw.
+  // "NAKITA KO NA" = mawawala dito, pero humaharang pa rin sa TIME OUT hangga't
+  // hindi nasasagot (nasa STAFF ang sagutan).
+  const careAbiso = (!labas && route!=='staff') ? careLahat().filter(c=>!careNakita(c.id)).map(c=>`<div class="card" style="border:2px solid var(--harang, #C62828);">
+      <h2 style="color:var(--harang, #C62828); margin-top:0;">📋 MAY CARE KA — SAGUTIN NGAYON</h2>
+      <p class="hint"><b>${esc(c.reference_no||'')}</b> · ${esc(c.subject||'')}</p>
+      <p class="hint"><b>Hindi ka makakapag-TIME OUT</b> hangga't hindi mo ito nasasagot sa <b>👤 Staff</b>.</p>
+      <button data-caresagot="${esc(c.id)}" style="background:var(--harang, #C62828);">📝 Sagutin ngayon</button>
+      <div class="sp"></div>
+      <button class="ghost" data-carenakita="${esc(c.id)}">👁 NAKITA KO NA</button>
+    </div>`).join('') : '';
   if(!labas){
-    return auditCard + padalaCard + bilangCard + `<div class="line" style="padding:7px 12px; background:rgba(22,160,133,.12);
+    return careAbiso + auditCard + padalaCard + bilangCard + `<div class="line" style="padding:7px 12px; background:rgba(22,160,133,.12);
         border-bottom:1px solid var(--line);">
       <span>✅ TIME IN <b>${shiftOras(pasok.oras)}</b>${pasok.hinihintay?' <span class="hint">(ipapadala pa)</span>':''}
         ${pasok.may_litrato===false?' <span class="hint">⚠️ walang litrato</span>':''}</span>
@@ -1956,6 +1977,57 @@ function viewShiftBar(){
   return `<div class="line" style="padding:7px 12px; border-bottom:1px solid var(--line);">
     <span class="hint">TIME IN ${shiftOras(pasok.oras)} · TIME OUT ${shiftOras(labas.oras)}</span>
   </div>`;
+}
+
+/* ---- L355 — STAFF: CARE ----
+   Owner (Dis 4): "send the CARE of employees on DUTY ... ONLY THE CARE will be
+   sent and answers will be required." Ang citation lang (Part I) ang dumarating;
+   walang parusa o ibang bahagi. Kailangang sagutin bago mag-TIME OUT. */
+function careLahat(){
+  if(Array.isArray(careList)) return careList;
+  return (shiftMe && Array.isArray(shiftMe.care)) ? shiftMe.care : [];
+}
+function careBilang(){ return careLahat().length; }
+function careSusi(){ return 'care_nakita_'+((session&&session.staff_name)||'')+'_'+businessDate(); }
+function careNakita(id){ const m=LS.get(careSusi(),{}); return !!(m&&m[id]); }
+function careMarkaNakita(id){ const m=LS.get(careSusi(),{})||{}; m[id]=1; LS.set(careSusi(), m); }
+async function loadCare(){
+  if(!session) return;
+  const r = await call('care_list', {});
+  if(r && r.ok){ careList = Array.isArray(r.care) ? r.care : []; if(route==='staff') render(); }
+  else if(r && !r.offline && careList===null){ careList = careLahat().slice(); if(route==='staff') render(); }
+}
+function viewStaff(){
+  const nm=(session&&session.staff_name)||'';
+  const L=careLahat();
+  if(careList===null && !L.length) return `<div class="card"><h2>👤 ${esc(nm)}</h2><p class="hint">Kinukuha…</p></div>`;
+  if(!L.length) return `<div class="card"><h2>👤 ${esc(nm)}</h2>
+    <p class="hint">✓ Wala kang CARE na kailangang sagutin.</p></div>`;
+  return `<div class="card" style="border:2px solid var(--harang, #C62828);">
+    <h2 style="color:var(--harang, #C62828); margin-top:0;">📋 ${L.length} CARE — KAILANGANG SAGUTIN</h2>
+    <p class="hint"><b>Hindi ka makakapag-TIME OUT</b> hangga't hindi mo nasasagot.</p></div>`
+  + L.map(c=>{
+    const id=String(c.id), nk=!!careNk[id];
+    return `<div class="card">
+    <h2 style="margin-top:0;">📋 CARE — Citation Action Record for Conduct Violation</h2>
+    <div class="line"><span>Petsa</span><b>${esc(c.issued_date||'')}</b></div>
+    <div class="line"><span>Reference No.</span><b>${esc(c.reference_no||'')}</b></div>
+    <div class="line"><span>Para kay</span><b>${esc(c.employee_name||nm)}</b></div>
+    <div class="line"><span>Mula kay</span><b>${esc(c.from||'')}</b></div>
+    <div class="line"><span>Paksa</span><b>${esc(c.subject||'')}</b></div>
+    ${c.infraction_rule?`<p class="hint"><b>Kategorya ng Paglabag:</b> ${esc(c.infraction_rule)}${c.degree?' · <b>Degree '+esc(c.degree)+'</b>':''}</p>`:''}
+    <p class="hint" style="margin-bottom:2px;"><b>Detalye ng Insidente</b></p>
+    <div style="font-size:14px; padding:8px; border:1px solid var(--line); border-radius:6px; white-space:pre-wrap;">${esc(c.details||'(walang detalye)')}</div>
+    <p class="hint" style="font-style:italic;">"Please explain in writing within twenty-four (24) hours upon receipt of this citation why you should not be issued any corrective action for the alleged violation/deviation mentioned below in detail. Please note that failure or refusal to reply to this memo within the said date shall mean admission to the offense and we shall then effect the corresponding correction action. For your compliance."</p>
+    <label style="display:flex; gap:10px; align-items:flex-start; padding:10px; border:1px solid var(--line); border-radius:6px;">
+      <input type="checkbox" data-carenk="${esc(id)}" ${nk?'checked':''} style="width:22px; height:22px; min-width:22px;">
+      <span>Naipaliwanag na sa akin ng aking supervisor o HR ang detalye ng paglabag na ito at naunawaan ko ang dahilan ng CARE na ito.</span>
+    </label>
+    <p class="hint" style="margin-bottom:2px;"><b>Iyong Paliwanag</b> — kailangan ito. Isulat ang nangyari mula sa iyong pananaw.</p>
+    <textarea data-caretx="${esc(id)}" rows="6" style="width:100%;" placeholder="Isulat dito ang iyong paliwanag...">${esc(careDraft[id]||'')}</textarea>
+    <div class="sp"></div>
+    <button data-caresubmit="${esc(id)}" style="background:var(--harang, #C62828);">📝 Isumite ang Paliwanag</button>
+  </div>`; }).join('');
 }
 
 function viewMore(){
@@ -2041,6 +2113,7 @@ function bind(){
     session={token:r.session_token, store_id:r.store_id, staff_name:r.staff_name,
              must_change:!!r.must_change, at:Date.now()};
     lastTouch=Date.now(); loadWho();
+    careList=null; careDraft={}; careNk={};   // L355 — bagong tao, bagong CARE
     LS.set('session', session);
     await loadMenu();
     await refreshState();
@@ -2519,7 +2592,36 @@ function bind(){
     route='carry'; carryMode='count'; countAraw='audit'; countDraft={}; countNote=''; countResult=null; render();
   };
   on('sh-aud', buksanAudit);
+  // L355 — CARE
+  const buksanStaff=()=>{ route='staff'; careList=null; render(); };
+  document.querySelectorAll('[data-caresagot]').forEach(b=>b.addEventListener('click',()=>{ careMarkaNakita(b.dataset.caresagot); buksanStaff(); }));
+  document.querySelectorAll('[data-carenakita]').forEach(b=>b.addEventListener('click',()=>{ careMarkaNakita(b.dataset.carenakita); render(); }));
+  document.querySelectorAll('[data-carenk]').forEach(b=>b.addEventListener('change',()=>{ careNk[b.dataset.carenk]=b.checked; }));
+  document.querySelectorAll('[data-caretx]').forEach(b=>b.addEventListener('input',()=>{ careDraft[b.dataset.caretx]=b.value; }));
+  document.querySelectorAll('[data-caresubmit]').forEach(b=>b.addEventListener('click',async()=>{
+    if(busy) return;
+    const id=b.dataset.caresubmit;
+    const tx=String(careDraft[id]||'').trim();
+    if(!careNk[id]){ toast('I-tsek muna na naipaliwanag na sa iyo ng supervisor o HR.', 5000); return; }
+    if(tx.length<10){ toast('Isulat ang buong paliwanag mo. Kailangan ito.', 5000); return; }
+    if(!navigator.onLine){ toast('Kailangan ng signal para maisumite.', 5000); return; }
+    if(!confirm('Isumite ang paliwanag?\n\nHindi na ito mababago pagkatapos.')) return;
+    busy=true; b.disabled=true; b.textContent='Isinusumite…';
+    const r=await call('care_answer', {id:id, explanation:tx, nakausap:true}, {timeout:30000});
+    busy=false;
+    if(r && r.ok){
+      delete careDraft[id]; delete careNk[id];
+      careList=null; toast('✓ Naisumite ang paliwanag mo.', 5000);
+      await loadCare(); await loadShiftMe(); render();
+    } else {
+      toast('⚠️ '+((r&&r.reason)||'Hindi naisumite. Subukan ulit.'), 7000);
+      if(r && r.code==='already'){ careList=null; await loadCare(); await loadShiftMe(); }
+      render();
+    }
+  }));
   on('sh-out', ()=>{
+    const cr=careLahat();   // L355
+    if(cr.length){ toast('Hindi pa makakapag-TIME OUT: sagutin muna ang '+cr.length+' CARE mo sa 👤 Staff.', 6000); buksanStaff(); return; }
     const au=(shiftMe&&shiftMe.audit)||[];
     if(au.length){ toast('Hindi pa makakapag-TIME OUT: tapusin muna ang AUDIT na bilang ni Owner ('+au.length+' item).', 6000); buksanAudit(); return; }
     const pl=(shiftMe&&shiftMe.padalaLampas)||[];
@@ -2633,7 +2735,7 @@ function bind(){
        && !confirm('HINDI KA PA NAKA-TIME OUT.\n\nMag-logout pa rin?\n\n'
                   +'Kung uuwi ka na, i-cancel mo ito at pindutin muna ang TIME OUT.')) return;
     session=null; LS.del('session'); route='pos'; window.__whoTried=false;
-    shiftMe=null; render();
+    shiftMe=null; careList=null; careDraft={}; careNk={}; render();
   });
 }
 
