@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <meta name="theme-color" content="#1b3a2f">
 <title>Palaruan Branch</title>
-<!-- APP_VERSION_MARK: v2026.12.04-L359 -->
+<!-- APP_VERSION_MARK: v2026.12.04-L360 -->
 <!--
   PALARUAN BRANCH APP — isang file, lahat ng branch.
 
@@ -111,7 +111,7 @@ button.sm{padding:9px 10px;font-size:13px;width:auto}
    KONEKSYON — isang address lamang. Walang susi ng database dito.
    ============================================================ */
 const API = 'https://bipeeundccfcntgzwkkk.supabase.co/functions/v1/branch';
-const APP_VERSION = 'v2026.12.04-L359';
+const APP_VERSION = 'v2026.12.04-L360';
 
 const LS = {
   get(k, d){ try{ const v=localStorage.getItem('blv_'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
@@ -1685,7 +1685,8 @@ async function loadShiftMe(){
                             padalaLampas:Array.isArray(r.padala_lampas)?r.padala_lampas:[],   // L346
                             audit:Array.isArray(r.audit_kulang)?r.audit_kulang:[],   // L350
                             care:Array.isArray(r.care_kulang)?r.care_kulang:[],   // L355
-                            careHarang:Array.isArray(r.care_harang)?r.care_harang:[]};   // L355c
+                            careHarang:Array.isArray(r.care_harang)?r.care_harang:[],   // L355c
+                            pwedeBukas:r.pwede_bukas===true, bukasNa:r.bukas_na===true};   // L360
                  // L355c — itala na NAKITA niya (ito ang simula ng bilang ng araw).
                  if(shiftMe.care.length && careList===null) setTimeout(loadCare,0); }
   else if(shiftMe===null){
@@ -2734,20 +2735,42 @@ function bind(){
       render();
     }
   }));
-  on('sh-out', ()=>{
+  on('sh-out', async()=>{
     const cr=careHarangLahat();   // L355 / L355c
-    if(cr.length){ toast('Hindi pa makakapag-TIME OUT: sagutin muna ang '+cr.length+' CARE mo sa 👤 Staff.', 6000); buksanStaff(); return; }
-    const bago=careLahat();
-    if(bago.length && confirm('May CARE ka na hindi pa nasasagot: '+bago.map(c=>c.reference_no||'').join(', ')
-        +'\n\nBago lang ito ngayong araw, kaya pwede mo itong sagutin ngayon o bukas.'
-        +'\nSimula bukas, hindi ka na makakapag-TIME OUT hangga\'t hindi nasasagot.'
-        +'\n\nOK = Sagutin ngayon\nCancel = Bukas na lang (ituloy ang TIME OUT)')){ buksanStaff(); return; }
     const au=(shiftMe&&shiftMe.audit)||[];
-    if(au.length){ toast('Hindi pa makakapag-TIME OUT: tapusin muna ang AUDIT na bilang ni Owner ('+au.length+' item).', 6000); buksanAudit(); return; }
     const pl=(shiftMe&&shiftMe.padalaLampas)||[];
-    if(pl.length){ toast('Hindi pa makakapag-TIME OUT: tanggapin o tanggihan muna ang '+pl.length+' padala na lampas 2 araw.', 6000); buksanDala(); return; }
     const k=(shiftMe&&shiftMe.kulang)||[];
-    if(k.length){ toast('Hindi pa makakapag-TIME OUT: bilangin muna ang '+k.length+' item na pinili ni Owner.', 6000); buksanAraw(); return; }
+    // L360 — "Gawin bukas": kapag may pahintulot ng Owner, isang pindot lang
+    // at tuloy ang TIME OUT. Ang petsa ng pahintulot ay hindi ipinapakita.
+    const bukasNa=!!(shiftMe&&shiftMe.bukasNa);
+    const harang=[];
+    if(cr.length) harang.push(cr.length+' CARE na hindi pa nasasagot');
+    if(au.length) harang.push('AUDIT na bilang ('+au.length+' item)');
+    if(pl.length) harang.push(pl.length+' padala na lampas 2 araw');
+    if(k.length)  harang.push('araw-araw na bilang ('+k.length+' item)');
+    if(harang.length && !bukasNa && shiftMe && shiftMe.pwedeBukas){
+      if(confirm('Hindi pa tapos:\n• '+harang.join('\n• ')
+          +'\n\nOK = ⏭ Gawin bukas (ituloy ang TIME OUT)\nCancel = ayusin muna')){
+        if(!navigator.onLine){ toast('Kailangan ng signal para sa "Gawin bukas".', 5000); return; }
+        const r=await call('bukas', {harang:harang.join('; ')});
+        if(!(r&&r.ok)){ toast('⚠️ '+((r&&r.reason)||'Hindi nagawa. Subukan ulit.'), 6000); return; }
+        shiftMe.bukasNa=true;
+        if(confirm('TIME OUT na?\n\nMagpipicture ka, at iyon ang '
+          +'oras ng pag-uwi mo.')) shiftCapture('out');
+        return;
+      }
+    }
+    if(!bukasNa){
+      if(cr.length){ toast('Hindi pa makakapag-TIME OUT: sagutin muna ang '+cr.length+' CARE mo sa 👤 Staff.', 6000); buksanStaff(); return; }
+      const bago=careLahat();
+      if(bago.length && confirm('May CARE ka na hindi pa nasasagot: '+bago.map(c=>c.reference_no||'').join(', ')
+          +'\n\nBago lang ito ngayong araw, kaya pwede mo itong sagutin ngayon o bukas.'
+          +'\nSimula bukas, hindi ka na makakapag-TIME OUT hangga\'t hindi nasasagot.'
+          +'\n\nOK = Sagutin ngayon\nCancel = Bukas na lang (ituloy ang TIME OUT)')){ buksanStaff(); return; }
+      if(au.length){ toast('Hindi pa makakapag-TIME OUT: tapusin muna ang AUDIT na bilang ni Owner ('+au.length+' item).', 6000); buksanAudit(); return; }
+      if(pl.length){ toast('Hindi pa makakapag-TIME OUT: tanggapin o tanggihan muna ang '+pl.length+' padala na lampas 2 araw.', 6000); buksanDala(); return; }
+      if(k.length){ toast('Hindi pa makakapag-TIME OUT: bilangin muna ang '+k.length+' item na pinili ni Owner.', 6000); buksanAraw(); return; }
+    }
     if(confirm('TIME OUT na?\n\nMagpipicture ka, at iyon ang '
       +'oras ng pag-uwi mo.')) shiftCapture('out'); });
   document.querySelectorAll('[data-ckclear]').forEach(b=>b.addEventListener('click',()=>
