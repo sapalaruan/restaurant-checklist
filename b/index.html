@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <meta name="theme-color" content="#1b3a2f">
 <title>Palaruan Branch</title>
-<!-- APP_VERSION_MARK: v2026.12.04-L361 -->
+<!-- APP_VERSION_MARK: v2026.12.04-L363 -->
 <!--
   PALARUAN BRANCH APP — isang file, lahat ng branch.
 
@@ -111,7 +111,7 @@ button.sm{padding:9px 10px;font-size:13px;width:auto}
    KONEKSYON — isang address lamang. Walang susi ng database dito.
    ============================================================ */
 const API = 'https://bipeeundccfcntgzwkkk.supabase.co/functions/v1/branch';
-const APP_VERSION = 'v2026.12.04-L361';
+const APP_VERSION = 'v2026.12.04-L363';
 
 const LS = {
   get(k, d){ try{ const v=localStorage.getItem('blv_'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
@@ -768,36 +768,41 @@ function viewPay(){
    Ang kabuuan ay KINAKALKULA — hindi na siya magbibilang sa isip, at hindi na
    siya makakapagsulat ng bilang na hindi tumutugma sa mga pirasong hawak niya. */
 const PH_DENOMS=[1000,500,200,100,50,20,10,5,1,0.25];
-function khDenomGrid(){
+function khDenomGrid(attr, totalId){   // L363 — pwede rin sa panimulang cash
+  attr = attr || 'denom'; totalId = totalId || 'kh-denom-total';
   return PH_DENOMS.map(dn=>{
     const lbl = dn>=1 ? ('₱'+dn) : '25¢';
     return `<div class="line" style="padding:3px 0;">
       <span style="min-width:64px;">${lbl}</span>
       <span style="opacity:.5;">×</span>
       <input type="number" inputmode="numeric" min="0" placeholder="0"
-        data-denom="${dn}" style="max-width:110px; text-align:right; margin:0;">
+        data-${attr}="${dn}" style="max-width:110px; text-align:right; margin:0;">
     </div>`;
   }).join('')
   +`<div class="line" style="font-weight:700; border-top:1px solid var(--line); padding-top:6px;">
-      <span>Kabuuan (auto)</span><span id="kh-denom-total">₱0.00</span></div>`;
+      <span>Kabuuan (auto)</span><span id="${totalId}">₱0.00</span></div>`;
 }
-function khDenomSum(){
+function khDenomSum(attr){
+  attr = attr || 'denom';
   let s=0;
-  document.querySelectorAll('[data-denom]').forEach(el=>{
-    s += (parseFloat(el.value)||0) * parseFloat(el.dataset.denom);
+  document.querySelectorAll('[data-'+attr+']').forEach(el=>{
+    s += (parseFloat(el.value)||0) * parseFloat(el.getAttribute('data-'+attr));
   });
   return Math.round(s*100)/100;
 }
-function khDenomBreakdown(){
+function khDenomBreakdown(attr){
+  attr = attr || 'denom';
   const o={};
-  document.querySelectorAll('[data-denom]').forEach(el=>{
-    const q=parseFloat(el.value)||0; if(q>0) o[el.dataset.denom]=q;
+  document.querySelectorAll('[data-'+attr+']').forEach(el=>{
+    const q=parseFloat(el.value)||0; if(q>0) o[el.getAttribute('data-'+attr)]=q;
   });
   return o;
 }
 function khDenomPaint(){
   const el=document.getElementById('kh-denom-total');
-  if(el) el.textContent=peso(khDenomSum());
+  if(el) el.textContent=peso(khDenomSum('denom'));
+  const eo=document.getElementById('kh-odenom-total');   // L363
+  if(eo) eo.textContent=peso(khDenomSum('odenom'));
 }
 
 function viewKaha(){
@@ -818,20 +823,11 @@ function viewKaha(){
   <div class="card">
     <h2>Panimulang Cash</h2>
     ${cash.opening_float!=null
-      ? `<div class="line"><span>Panimulang cash</span><b>${peso(cash.opening_float)}</b></div>
-         ${cash.petty!=null?`<div class="line"><span>Petty Cash (hiwalay)</span><b>${peso(cash.petty)}</b></div>`
-           :`<label>Petty Cash (hiwalay, hal. 2000)</label>
-             <input id="kh-petty" inputmode="decimal" placeholder="0">
-             <div class="sp"></div><button id="kh-petty-go">Itala ang Petty Cash</button>`}`
-      : `<p class="hint">Dalawang magkaibang pera, huwag isama sa isa't isa:
-           ang <b>Panimulang Cash</b> ay ang perang nasa kaha sa pagbukas.
-           Ang <b>Petty Cash</b> ay HIWALAY — hindi ito kasama sa bibilangin
-           mo sa dulo ng gabi.</p>
-         <label>Panimulang cash — magkano ang perang nasa kaha ngayon, sa pagbukas?</label>
-         <input id="kh-float" inputmode="decimal" placeholder="1500">
-         <label>Petty Cash (hiwalay, hal. 2000)</label>
-         <input id="kh-petty" inputmode="decimal" placeholder="0">
-         <div class="sp"></div><button id="kh-float-go">Itala</button>`}
+      ? `<div class="line"><span>Panimulang cash</span><b>${peso(cash.opening_float)}</b></div>`
+      : `<p class="hint">Ang <b>Panimulang Cash</b> ay ang perang nasa kaha sa pagbukas.</p>
+         <label>PANIMULANG CASH — ilang piraso kada denominasyon</label>
+         ${khDenomGrid('odenom','kh-odenom-total')}
+         <div class="sp"></div><button id="kh-float-go">Itala ang panimulang cash</button>`}
   </div>
   <div class="card">
     <h2>Actual Closing</h2>
@@ -843,7 +839,6 @@ function viewKaha(){
                hinihintay ang verify ng Owner o Manager.</div>`)
       : `<p class="hint">Ito ang bilang sa dulo ng gabi. Bilangin ang LAHAT ng
            perang nasa kaha, kasama ang <b>panimulang cash</b> sa pagbukas.
-           <b>HUWAG isama ang Petty Cash</b> — hiwalay na pera iyon.
            <b>Hindi ipapakita kung magkano ang inaasahan</b> — ang totoong nabilang
            ang kailangan, hindi ang tamang sagot.
            <br><b>CASH LAMANG ito.</b> Ang GCash at card ay naitala na ng POS kada
@@ -2403,15 +2398,19 @@ function bind(){
 
   // --- kaha ---
   on('kh-float-go', async()=>{
-    const v=Number((document.getElementById('kh-float').value||'').trim());
+    // L363 — binibilang per denominasyon, tulad ng closing.
+    const ohati=khDenomBreakdown('odenom');
+    const v=khDenomSum('odenom');
     if(!isFinite(v)||v<0){ toast('Hindi tamang halaga.'); return; }
+    if(!Object.keys(ohati).length && !confirm('Walang nailagay na piraso — ₱0 ang panimulang cash?')) return;
+    if(Object.keys(ohati).length && !confirm('Panimulang cash: '+peso(v)+'?')) return;
     const pEl=document.getElementById('kh-petty');
     const praw=(pEl?pEl.value:'').trim();
     const p = praw==='' ? null : Number(praw);
     if(p!==null && (!isFinite(p)||p<0)){ toast('Hindi tamang Petty Cash.'); return; }
     // ANG PETTY AY HIWALAY NA HANAY — hindi idinaragdag sa opening_float.
     // Kung pinagsama, lalabas na sobra ang kaha kada araw.
-    const d={business_date:businessDate(), opening_float:v, opened_by:session.staff_name};
+    const d={business_date:businessDate(), opening_float:v, opened_by:session.staff_name, opening_denoms:ohati};
     if(p!==null) d.petty=p;
     enqueue('cash', d);
     toast('✓ Naitala ang panimulang cash'+(p!==null?' at ang Petty Cash.':'.'));
@@ -2427,7 +2426,7 @@ function bind(){
     await syncQueue(true); render();
   });
   // Ang kabuuan ay nag-a-update habang nagta-type siya.
-  document.querySelectorAll('[data-denom]').forEach(el=>{
+  document.querySelectorAll('[data-denom],[data-odenom]').forEach(el=>{
     el.addEventListener('input', khDenomPaint);
   });
   khDenomPaint();
