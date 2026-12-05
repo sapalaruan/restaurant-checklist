@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <meta name="theme-color" content="#1b3a2f">
 <title>Palaruan Branch</title>
-<!-- APP_VERSION_MARK: v2026.12.04-L365 -->
+<!-- APP_VERSION_MARK: v2026.12.05-L369 -->
 <!--
   PALARUAN BRANCH APP — isang file, lahat ng branch.
 
@@ -111,7 +111,7 @@ button.sm{padding:9px 10px;font-size:13px;width:auto}
    KONEKSYON — isang address lamang. Walang susi ng database dito.
    ============================================================ */
 const API = 'https://bipeeundccfcntgzwkkk.supabase.co/functions/v1/branch';
-const APP_VERSION = 'v2026.12.04-L365';
+const APP_VERSION = 'v2026.12.05-L369';
 
 const LS = {
   get(k, d){ try{ const v=localStorage.getItem('blv_'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
@@ -246,6 +246,7 @@ let talaTab        = 'log';                 // 'log' | 'open' | 'close' | 'dala'
 let careList       = null;                  // galing sa server (care_list)
 let careDraft      = {};                    // {id: paliwanag na tinitipa}
 let careNk         = {};                    // {id: true} — kinumpirmang naipaliwanag na ng supervisor
+let remitMine      = null;                  // L368 — padalang pera sa Tinago
 let schedMe        = null;                  // L359 — ang schedule ng NAKA-LOGIN lang
 let careHarangIds  = null;                  // L355c — ang CARE na humaharang na sa TIME OUT (hindi bago ngayong araw)
 // Ang uri ng tala. Ikaw ang nagsabi ng halimbawa: "may sulat na natanggap".
@@ -856,7 +857,42 @@ function viewKaha(){
       <br><span class="hint">GCash ${peso(v.gcash||0)} · Card ${peso(v.card||0)}${v.ni?' · ni '+esc(v.ni):''}</span></span>
       <span class="pill ok">✓</span></div>`).join('')}
   </div>`:''}
+  ${viewRemit()}
   ${viewCashItems()}`;
+}
+
+// L368 — Owner (Dis 5): "kapag may dinalang pera from boulevard or from other
+// branches, lalabas dapat yan kay manager or gina to confirm." Dito idinedeklara;
+// si Manager ang bibilang (blind) pagdating sa Tinago.
+async function loadRemit(){
+  const r = await call('remit_mine', {});
+  if(r && r.ok){ remitMine = Array.isArray(r.rows)?r.rows:[]; if(route==='kaha') render(); }
+  else if(r && !r.offline && remitMine===null){ remitMine = []; }
+}
+function viewRemit(){
+  if(remitMine===null && navigator.onLine) setTimeout(loadRemit,0);
+  const L = remitMine||[];
+  const st = s=>s.status==='manual'
+    ? '<span class="pill warn">Itinala ni '+esc(s.natanggap_ni||'Manager')+' — hindi naitala dito</span>'
+    : s.status==='received'
+    ? (s.tugma==='hindi_tugma'?'<span class="pill bad">Hindi tugma</span>':'<span class="pill ok">✓ Natanggap'+(s.natanggap_ni?' ni '+esc(s.natanggap_ni):'')+'</span>')
+    : '<span class="pill">Hinihintay bilangin</span>';
+  return `<div class="card">
+    <h2>💵 Padalang pera sa Tinago</h2>
+    <p class="hint">Kapag may perang dadalhin sa Tinago, itala dito BAGO umalis. Bibilangin ito ng Manager pagdating — hindi niya makikita ang halagang inilagay mo.
+      Kapag nakalimutan, si Manager ang magtatala pagdating at ibabawas pa rin ito sa kaha ng branch.</p>
+    <label>GABI NG BENTA</label>
+    <input type="date" id="rp-gabi" value="${esc(businessDate())}">
+    <label>HALAGA (₱)</label>
+    <input type="number" inputmode="decimal" id="rp-halaga" placeholder="0.00">
+    <label>SINO ANG MAGDADALA</label>
+    <input type="text" id="rp-magdadala" placeholder="Pangalan">
+    <label>TALA (opsyonal)</label>
+    <input type="text" id="rp-note" placeholder="">
+    <div class="sp"></div><button id="rp-go">Itala ang padala</button>
+    ${L.length?`<div class="sp"></div>${L.map(x=>`<div class="line"><span>${esc(x.gabi)} · ${peso(x.halaga)}
+      <br><span class="hint">Dala ni ${esc(x.magdadala||'')} · ${esc(x.kailan||'')}</span></span>${st(x)}</div>`).join('')}`:''}
+  </div>`;
 }
 
 // GASTOS AT DAGDAG NA CASH.
@@ -2223,7 +2259,7 @@ function bind(){
     session={token:r.session_token, store_id:r.store_id, staff_name:r.staff_name,
              must_change:!!r.must_change, at:Date.now()};
     lastTouch=Date.now(); loadWho();
-    careList=null; careHarangIds=null; careDraft={}; careNk={}; schedMe=null;   // L355 — bagong tao, bagong CARE
+    careList=null; careHarangIds=null; careDraft={}; careNk={}; schedMe=null; remitMine=null;   // L355 — bagong tao, bagong CARE
     setTimeout(()=>{ printerTahimik().catch(()=>{}); }, 1500);   // L358
     LS.set('session', session);
     await loadMenu();
@@ -2397,6 +2433,19 @@ function bind(){
   on('pay-go', finishOrder);
 
   // --- kaha ---
+  on('rp-go', async()=>{
+    const g=(document.getElementById('rp-gabi')||{}).value||businessDate();
+    const h=Number((document.getElementById('rp-halaga')||{}).value);
+    const m=((document.getElementById('rp-magdadala')||{}).value||'').trim();
+    const n=((document.getElementById('rp-note')||{}).value||'').trim();
+    if(!isFinite(h)||h<=0){ toast('Ilagay ang halaga.'); return; }
+    if(!m){ toast('Sino ang magdadala?'); return; }
+    if(!confirm('Padala: '+peso(h)+' (gabi ng '+g+'), dala ni '+m+'?')) return;
+    const b=document.getElementById('rp-go'); if(b){ if(b.disabled) return; b.disabled=true; }
+    const r=await call('remit_send', {gabi:g, halaga:h, magdadala:m, note:n});
+    if(r && r.ok){ toast('✓ Naitala. Bibilangin ito ng Manager pagdating.', 5000); remitMine=null; await loadRemit(); render(); }
+    else { if(b) b.disabled=false; toast((r&&r.reason)||'Hindi naitala. Subukan ulit.', 5000); }
+  });
   on('kh-float-go', async()=>{
     // L363 — binibilang per denominasyon, tulad ng closing.
     const ohati=khDenomBreakdown('odenom');
@@ -2877,7 +2926,7 @@ function bind(){
        && !confirm('HINDI KA PA NAKA-TIME OUT.\n\nMag-logout pa rin?\n\n'
                   +'Kung uuwi ka na, i-cancel mo ito at pindutin muna ang TIME OUT.')) return;
     session=null; LS.del('session'); route='pos'; window.__whoTried=false;
-    shiftMe=null; careList=null; careHarangIds=null; careDraft={}; careNk={}; schedMe=null; render();
+    shiftMe=null; careList=null; careHarangIds=null; careDraft={}; careNk={}; schedMe=null; remitMine=null; render();
   });
 }
 
