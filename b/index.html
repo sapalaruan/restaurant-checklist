@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <meta name="theme-color" content="#1b3a2f">
 <title>Palaruan Branch</title>
-<!-- APP_VERSION_MARK: v2026.12.09-L374 -->
+<!-- APP_VERSION_MARK: v2026.12.09-L375 -->
 <!--
   PALARUAN BRANCH APP — isang file, lahat ng branch.
 
@@ -111,7 +111,7 @@ button.sm{padding:9px 10px;font-size:13px;width:auto}
    KONEKSYON — isang address lamang. Walang susi ng database dito.
    ============================================================ */
 const API = 'https://bipeeundccfcntgzwkkk.supabase.co/functions/v1/branch';
-const APP_VERSION = 'v2026.12.09-L374';
+const APP_VERSION = 'v2026.12.09-L375';
 
 const LS = {
   get(k, d){ try{ const v=localStorage.getItem('blv_'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
@@ -1732,6 +1732,7 @@ async function loadShiftMe(){
                             care:Array.isArray(r.care_kulang)?r.care_kulang:[],   // L355
                             careHarang:Array.isArray(r.care_harang)?r.care_harang:[],   // L355c
                             maint:Array.isArray(r.maint_kulang)?r.maint_kulang:[],   // L371
+                            maintParating:Array.isArray(r.maint_paparating)?r.maint_paparating:[],   // L375
                             pwedeBukas:r.pwede_bukas===true, bukasNa:r.bukas_na===true};   // L360
                  // L355c — itala na NAKITA niya (ito ang simula ng bilang ng araw).
                  if(shiftMe.care.length && careList===null) setTimeout(loadCare,0); }
@@ -1837,9 +1838,14 @@ function viewTala(){
    magpapasya). */
 async function loadMaint(){
   const r = await call('maint_list', {});
-  if(r && r.ok){ maintRows = Array.isArray(r.rows)?r.rows:[]; if(shiftMe) shiftMe.maint = Array.isArray(r.kulang)?r.kulang:[]; if(route==='tala') render(); }
+  if(r && r.ok){ maintRows = Array.isArray(r.rows)?r.rows:[];
+                 if(shiftMe){ shiftMe.maint = Array.isArray(r.kulang)?r.kulang:[]; if(Array.isArray(r.paparating)) shiftMe.maintParating=r.paparating; }
+                 if(route==='tala') render(); }
   else if(r && !r.offline && maintRows===null){ maintRows=[]; if(route==='tala') render(); }
 }
+function maintSusi(){ return 'maint_nakita_'+((session&&session.staff_name)||'')+'_'+businessDate(); }
+function maintNakita(id){ const m=LS.get(maintSusi(),{}); return !!(m&&m[id]); }
+function maintMarkaNakita(id){ const m=LS.get(maintSusi(),{})||{}; m[id]=1; LS.set(maintSusi(), m); }
 function maintKulangN(){ return (shiftMe && Array.isArray(shiftMe.maint)) ? shiftMe.maint.length : 0; }
 function maintPilaHakbang(tid, sid){
   try{ return (queue||[]).some(q=>q && q.kind==='maintphoto' && q.payload && q.payload.task_id===tid && q.payload.step_id===sid); }catch(e){ return false; }
@@ -1852,7 +1858,9 @@ function viewMaint(){
     const steps=Array.isArray(t.steps)?t.steps:[];
     const pal=t.paliban||null;
     const lampas=Number(t.araw_lampas)||0;
+    const parating = !t.harang_na && !t.tapos;   // L375 — pwedeng maaga, hindi pa due
     const st = t.tapos ? `<span class="pill ok">✓ Tapos${t.tapos_ni?' — '+esc(t.tapos_ni):''}</span>`
+      : parating ? `<span class="pill">Pwede nang gawin — due ${esc(t.due||'')}${Number(t.araw_pa)>0?' ('+Number(t.araw_pa)+' araw pa)':''}</span>`
       : t.naipaliban ? `<span class="pill">Ipinagpaliban hanggang ${esc(pal&&pal.until||'')}</span>`
       : (pal && pal.status==='pending') ? `<span class="pill">Hinihintay si Owner (ipagpaliban)</span>`
       : `<span class="pill bad">${harangIds.has(t.id)?'Kailangan bago mag-TIME OUT':'Gawin ngayon'}</span>`;
@@ -1863,12 +1871,12 @@ function viewMaint(){
         ${t.tapos?'':`<button class="ghost" style="width:auto;padding:6px 10px" data-mstep="${esc(t.id)}" data-mstepid="${esc(x.id)}" data-mtext="${esc((t.name||'')+' — '+(x.desc||''))}">📷 ${x.done?'Ulitin':'Kunan'}</button>`}</div>`;
     }).join('');
     const tapusin = (!t.tapos && !steps.length) ? `<div class="sp"></div><button data-mtapos="${esc(t.id)}">✅ Tapos na</button>` : '';
-    const paliban = (!t.tapos && !t.naipaliban && !(pal && pal.status==='pending'))
+    const paliban = (!t.tapos && !parating && !t.naipaliban && !(pal && pal.status==='pending'))
       ? `<div class="sp"></div><button class="ghost" data-mpal="${esc(t.id)}">⏭ Hindi magagawa — humiling na ipagpaliban</button>` : '';
     const tinanggihan = (pal && pal.status==='rejected' && !t.tapos) ? `<p class="hint" style="color:var(--bad)">Tinanggihan ni Owner ang paliban${pal.note?': '+esc(pal.note):''}. Gawin na.</p>` : '';
     return `<div class="card" ${(!t.tapos&&harangIds.has(t.id))?'style="border:2px solid var(--harang, #C62828);"':''}>
       <h2 style="margin-top:0">🔧 ${esc(t.name||'')}</h2>
-      <p class="hint">Due: ${esc(t.due||'')}${lampas>0?' · <b style="color:var(--bad)">lampas '+lampas+' araw</b>':''}</p>
+      <p class="hint">Due: ${esc(t.due||'')}${lampas>0?' · <b style="color:var(--bad)">lampas '+lampas+' araw</b>':''}${t.pwede_maaga?' · pwedeng gawin bago ang due date':' · sa mismong araw ng due'}</p>
       ${st}${tinanggihan}
       ${stepHtml?'<div class="sp"></div>'+stepHtml:''}
       ${tapusin}${paliban}
@@ -2143,13 +2151,23 @@ function viewShiftBar(){
   // L371 — MAINTENANCE: PULA, humaharang sa TIME OUT.
   const mk=(shiftMe.maint||[]);
   const maintCard = (!labas && mk.length && !(route==='tala' && talaTab==='maint')) ? `<div class="card" style="border:2px solid var(--harang, #C62828);">
-      <h2 style="color:var(--harang, #C62828); margin-top:0;">🔧 MAINTENANCE — ${mk.length} gawain</h2>
+      <h2 style="color:var(--harang, #C62828); margin-top:0;">🔧 MAINTENANCE NGAYONG ARAW — ${mk.length} gawain</h2>
       <p class="hint">${mk.map(x=>esc(x.name)).join('<br>')}</p>
       <p class="hint"><b>Hindi ka makakapag-TIME OUT</b> hangga't hindi ito tapos (o naipaliban ni Owner).</p>
       <button id="sh-maint" style="background:var(--harang, #C62828);">🔧 Buksan ang Maintenance</button>
     </div>` : '';
+  // L375 — paalala: pwede nang gawin, due sa susunod na araw (hindi pa humaharang).
+  const mp=(shiftMe.maintParating||[]).filter(x=>!maintNakita(x.id));
+  const parCard = (!labas && mp.length && !(route==='tala' && talaTab==='maint')) ? `<div class="card" style="border:2px solid var(--warn, #E65100);">
+      <h2 style="margin-top:0;">🔧 PAPARATING NA MAINTENANCE — ${mp.length}</h2>
+      <p class="hint">${mp.map(x=>esc(x.name)+' — due <b>'+esc(x.due||'')+'</b>'+(Number(x.araw_pa)>0?' ('+Number(x.araw_pa)+' araw pa)':'')).join('<br>')}</p>
+      <p class="hint">Pwede nang gawin ngayon. Pagdating ng due date, <b>hindi ka makakapag-TIME OUT</b> hangga't hindi ito tapos.</p>
+      <button id="sh-maint2">🔧 Buksan ang Maintenance</button>
+      <div class="sp"></div>
+      <button class="ghost" id="sh-maintnk">👁 NAKITA KO NA</button>
+    </div>` : '';
   if(!labas){
-    return careAbiso + maintCard + auditCard + padalaCard + bilangCard + `<div class="line" style="padding:7px 12px; background:rgba(22,160,133,.12);
+    return careAbiso + maintCard + parCard + auditCard + padalaCard + bilangCard + `<div class="line" style="padding:7px 12px; background:rgba(22,160,133,.12);
         border-bottom:1px solid var(--line);">
       <span>✅ TIME IN <b>${shiftOras(pasok.oras)}</b>${pasok.hinihintay?' <span class="hint">(ipapadala pa)</span>':''}
         ${pasok.may_litrato===false?' <span class="hint">⚠️ walang litrato</span>':''}</span>
@@ -2857,6 +2875,8 @@ function bind(){
   };
   on('sh-aud', buksanAudit);
   on('sh-maint', buksanMaint);   // L371
+  on('sh-maint2', buksanMaint);  // L375
+  on('sh-maintnk', ()=>{ ((shiftMe&&shiftMe.maintParating)||[]).forEach(x=>maintMarkaNakita(x.id)); render(); });
   document.querySelectorAll('[data-mstep]').forEach(b=>b.addEventListener('click',()=>{
     camOpen(b.dataset.mstep+'|'+b.dataset.mstepid, b.dataset.mtext||'Maintenance', 'maint');
   }));
