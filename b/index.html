@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <meta name="theme-color" content="#1b3a2f">
 <title>Palaruan Branch</title>
-<!-- APP_VERSION_MARK: v2026.12.11-L381 -->
+<!-- APP_VERSION_MARK: v2026.12.11-L384 -->
 <!--
   PALARUAN BRANCH APP — isang file, lahat ng branch.
 
@@ -111,7 +111,7 @@ button.sm{padding:9px 10px;font-size:13px;width:auto}
    KONEKSYON — isang address lamang. Walang susi ng database dito.
    ============================================================ */
 const API = 'https://bipeeundccfcntgzwkkk.supabase.co/functions/v1/branch';
-const APP_VERSION = 'v2026.12.11-L381';
+const APP_VERSION = 'v2026.12.11-L384';
 
 const LS = {
   get(k, d){ try{ const v=localStorage.getItem('blv_'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
@@ -250,7 +250,7 @@ let remitMine      = null;
 let maintRows      = null;
 let utilState      = null;                  // L376 — basa ng metro ngayong araw
 let utilDraft      = {};                    // 'shift|meter' -> numero (hindi nawawala habang nagta-type)
-let utilPaliwanag  = {};                    // shift -> true kapag hiningi ng server
+let utilUlit      = {};                    // l381: shift -> {ids:[], una:{id:basa}, foto:{id:b64}} — basahin ulit
 let careTanggap    = null;                  // L373 — CARE na may parusa, hinihintay ang pagtanggap
 let careTgTala     = {};                    // komento habang nagsusulat                  // L371 — maintenance na due ngayon                  // L368 — padalang pera sa Tinago
 let schedMe        = null;                  // L359 — ang schedule ng NAKA-LOGIN lang
@@ -1634,6 +1634,12 @@ async function camShoot(){
       camBusy=false;
       return;
     }
+    if(layon==='util'){   // l381 — litrato ng metro; ipapadala kasama ng basa
+      const [, ush, uid] = String(task).split('|');
+      if(utilUlit[ush]){ utilUlit[ush].foto[uid]=b64; }
+      toast('📷 Kuha na. Pindutin ulit ang 💾 I-save ang basa.', 6000);
+      render(); camBusy=false; return;
+    }
     if(layon==='maint'){   // L371
       const [tid, sid] = String(task).split('|');
       const ok = enqueue('maintphoto', Object.assign({task_id:tid, step_id:sid, photo_b64:b64}, lugar));
@@ -1863,11 +1869,12 @@ function viewUtil(){
     return `<div class="card" ${kul?'style="border:2px solid var(--harang, #C62828);"':''}>
       <h2 style="margin-top:0">${label}</h2>
       <p class="hint">Basahin ang bawat metro at isulat ang <b>buong numero</b> na nakikita mo.${kul?' <b>Hindi ka makakapag-TIME OUT</b> hangga\'t wala ito.':''}</p>
-      ${M.map(m=>`<label>${esc(m.name)}</label><input type="number" inputmode="decimal" step="any" data-umt="${sh}|${esc(m.id)}" value="${esc(utilDraft[sh+'|'+m.id]||'')}">`).join('')}
-      ${utilPaliwanag[sh]?`<div class="card" style="border:2px solid var(--warn, #E65100); margin-top:8px;">
-        <p class="hint"><b>May basang kakaiba.</b> Basahin ULIT ang lahat ng metro at itama kung mali. Kung tama ang isinulat mo:</p>
-        <label>BAKIT lumagpas / kakaiba?</label><input type="text" id="u-why-${sh}" value="${esc(utilDraft['why|'+sh]||'')}">
-        <label>Ano ang GINAWA mo?</label><input type="text" id="u-act-${sh}" value="${esc(utilDraft['act|'+sh]||'')}" placeholder="hal. binasa ulit, tama ang numero">
+      ${(()=>{ const U2=utilUlit[sh]; const ids=(U2&&U2.ids)||[];
+        return M.map(m=>{ const ulit=ids.includes(m.id);
+          return `<label>${esc(m.name)}${ulit?' <b style="color:var(--bad)">— basahin ULIT</b>':''}</label><input type="number" inputmode="decimal" step="any" data-umt="${sh}|${esc(m.id)}" value="${esc(utilDraft[sh+'|'+m.id]||'')}" ${ulit?'style="border:2px solid var(--bad)"':''}>${ulit&&U2.foto[m.id]?'<p class="hint">📷 May litrato na ng metrong ito.</p>':''}`; }).join(''); })()}
+      ${(utilUlit[sh]&&utilUlit[sh].ids.length)?`<div class="card" style="border:2px solid var(--warn, #E65100); margin-top:8px;">
+        <p class="hint"><b>May basang kakaiba.</b> Puntahan ang metro, basahin ULIT, at i-type ulit ang numero sa may pulang kahon.
+        Kapag pareho pa rin ang basa, <b>kukunan mo ng litrato ang metro</b> bago ma-save.</p>
       </div>`:''}
       <div class="sp"></div><button data-uput="${sh}">💾 I-save ang basa</button>
     </div>`;
@@ -2431,7 +2438,7 @@ function bind(){
     session={token:r.session_token, store_id:r.store_id, staff_name:r.staff_name,
              must_change:!!r.must_change, at:Date.now()};
     lastTouch=Date.now(); loadWho();
-    careList=null; careHarangIds=null; careDraft={}; careNk={}; schedMe=null; remitMine=null; maintRows=null; careTanggap=null; utilState=null; utilDraft={}; utilPaliwanag={};   // L355 — bagong tao, bagong CARE
+    careList=null; careHarangIds=null; careDraft={}; careNk={}; schedMe=null; remitMine=null; maintRows=null; careTanggap=null; utilState=null; utilDraft={}; utilUlit={};   // L355 — bagong tao, bagong CARE
     setTimeout(()=>{ printerTahimik().catch(()=>{}); }, 1500);   // L358
     LS.set('session', session);
     await loadMenu();
@@ -2932,10 +2939,6 @@ function bind(){
   on('sh-maint2', buksanMaint);  // L375
   on('sh-util', buksanUtil);     // L376
   document.querySelectorAll('[data-umt]').forEach(i=>i.addEventListener('input',()=>{ utilDraft[i.dataset.umt]=i.value; }));
-  ['opening','closing'].forEach(sh=>{
-    const w=document.getElementById('u-why-'+sh); if(w) w.addEventListener('input',()=>{ utilDraft['why|'+sh]=w.value; });
-    const a=document.getElementById('u-act-'+sh); if(a) a.addEventListener('input',()=>{ utilDraft['act|'+sh]=a.value; });
-  });
   document.querySelectorAll('[data-uput]').forEach(b=>b.addEventListener('click', async()=>{
     const sh=b.dataset.uput; const M=((utilState&&utilState[sh]&&utilState[sh].meters)||[]);
     const readings={};
@@ -2945,14 +2948,33 @@ function bind(){
       readings[m.id]=Number(v);
     }
     if(!navigator.onLine){ toast('Kailangan ng signal para i-save ang basa.', 5000); return; }
+    // l381 — pareho pa rin ang pangalawang basa → litrato ng metro muna.
+    const U2=utilUlit[sh]; const photos={};
+    if(U2){
+      for(const id of U2.ids){
+        if(Number(readings[id])===Number(U2.una[id])){
+          if(!U2.foto[id]){ const mm=M.find(x=>x.id===id)||{};
+            toast('Pareho pa rin ang basa ng '+(mm.name||'metro')+'. Kunan ng litrato ang metro.', 6000);
+            camOpen('util|'+sh+'|'+id, 'Litrato ng metro: '+(mm.name||''), 'util'); return; }
+          photos[id]=U2.foto[id];
+        }
+      }
+    }
     if(b.disabled) return; b.disabled=true;
-    const r=await call('util_put', {shift:sh, readings, why:utilDraft['why|'+sh]||'', action:utilDraft['act|'+sh]||''});
+    const r=await call('util_put', {v2:true, shift:sh, readings, photos});
     if(r && r.ok){
-      toast('✓ Naitala ang basa.', 4000);
-      M.forEach(m=>delete utilDraft[sh+'|'+m.id]); delete utilDraft['why|'+sh]; delete utilDraft['act|'+sh]; delete utilPaliwanag[sh];
+      toast(r.may_isyu?'✓ Naitala. May basang HAWAK muna — susuriin ng Manager.':'✓ Naitala ang basa.', 6000);
+      M.forEach(m=>delete utilDraft[sh+'|'+m.id]); delete utilUlit[sh];
       utilState=null; await loadUtil(); loadShiftMe();
-    } else if(r && r.code==='paliwanag'){
-      b.disabled=false; utilPaliwanag[sh]=true; toast(r.reason, 9000); render();
+    } else if(r && r.code==='ulitin'){
+      b.disabled=false;
+      const prev=utilUlit[sh]||{ids:[],una:{},foto:{}};
+      const nu={ids:Array.isArray(r.ids)?r.ids:[], una:{}, foto:{}};
+      nu.ids.forEach(id=>{
+        if(prev.una[id]!=null && Number(prev.una[id])===Number(readings[id])){ nu.una[id]=prev.una[id]; if(prev.foto[id]) nu.foto[id]=prev.foto[id]; }
+        else { nu.una[id]=readings[id]; delete utilDraft[sh+'|'+id]; }
+      });
+      utilUlit[sh]=nu; toast(r.reason, 9000); render();
     } else { b.disabled=false; toast('⚠️ '+((r&&r.reason)||'Hindi naitala.'), 6000); }
   }));
   on('sh-maintnk', ()=>{ ((shiftMe&&shiftMe.maintParating)||[]).forEach(x=>maintMarkaNakita(x.id)); render(); });
@@ -3165,7 +3187,7 @@ function bind(){
        && !confirm('HINDI KA PA NAKA-TIME OUT.\n\nMag-logout pa rin?\n\n'
                   +'Kung uuwi ka na, i-cancel mo ito at pindutin muna ang TIME OUT.')) return;
     session=null; LS.del('session'); route='pos'; window.__whoTried=false;
-    shiftMe=null; careList=null; careHarangIds=null; careDraft={}; careNk={}; schedMe=null; remitMine=null; maintRows=null; careTanggap=null; utilState=null; utilDraft={}; utilPaliwanag={}; render();
+    shiftMe=null; careList=null; careHarangIds=null; careDraft={}; careNk={}; schedMe=null; remitMine=null; maintRows=null; careTanggap=null; utilState=null; utilDraft={}; utilUlit={}; render();
   });
 }
 
