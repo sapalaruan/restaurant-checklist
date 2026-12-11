@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <meta name="theme-color" content="#1b3a2f">
 <title>Palaruan Branch</title>
-<!-- APP_VERSION_MARK: v2026.12.11-L392 -->
+<!-- APP_VERSION_MARK: v2026.12.12-L394 -->
 <!--
   PALARUAN BRANCH APP — isang file, lahat ng branch.
 
@@ -111,7 +111,57 @@ button.sm{padding:9px 10px;font-size:13px;width:auto}
    KONEKSYON — isang address lamang. Walang susi ng database dito.
    ============================================================ */
 const API = 'https://bipeeundccfcntgzwkkk.supabase.co/functions/v1/branch';
-const APP_VERSION = 'v2026.12.11-L392';
+// L394 — Owner (Dis 12): "Dapat ang date sa buong app, lalabas MMDDYYYY."
+// Isang lugar lang: ang lahat ng NAKIKITANG teksto ay dinadaanan — 2026-12-03, "Dec 3, 2026"
+// at "Dec 3" ay nagiging 12/03/2026. Hindi ginagalaw ang input/textarea at ang data mismo.
+const PETSA_BUWAN={jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,sept:9,oct:10,nov:11,dec:12};
+function petsaMMDDYYYY(t, ngayon){
+  if(!t || !/\d/.test(t)) return t;
+  let s=String(t).replace(/(^|[^\w/])(20\d\d)-(\d\d)-(\d\d)(?!\d)/g,(m,p,y,mo,d)=>p+mo+'/'+d+'/'+y);
+  const n=ngayon||new Date();
+  s=s.replace(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec)(uary|ruary|ch|il|e|y|ust|tember|ober|ember)?\.?\s+(\d{1,2})(?!\d)(,\s*(\d{4})(?!\d))?/g,
+    (m,mon,suf,d,ytail,y,off,full)=>{
+      const mo=PETSA_BUWAN[mon.toLowerCase()]; const dd=Number(d);
+      if(!mo || dd<1 || dd>31) return m;
+      // "May 3 gastos" ay Tagalog — ang May na walang taon ay petsa lang kung may kuwit kasunod.
+      if(mon==='May' && !suf && !y && full.charAt(off+m.length)!==',') return m;
+      let yr;
+      if(y) yr=Number(y);
+      else{
+        yr=n.getFullYear();
+        const diff=(new Date(yr, mo-1, dd)-n)/86400000;
+        if(diff>60) yr--; else if(diff<-300) yr++;   // karamihan ay nakaraan; ang darating ay malapit lang
+      }
+      return String(mo).padStart(2,'0')+'/'+String(dd).padStart(2,'0')+'/'+yr;
+    });
+  return s;
+}
+function petsaAyusinDom(root){
+  if(!root) return;
+  const lakad=(node)=>{
+    if(node.nodeType===3){ const v=node.nodeValue; const b=petsaMMDDYYYY(v); if(b!==v) node.nodeValue=b; return; }
+    if(node.nodeType!==1) return;
+    const tg=node.tagName;
+    if(tg==='SCRIPT'||tg==='STYLE'||tg==='TEXTAREA'||tg==='INPUT'||node.isContentEditable) return;
+    for(let c=node.firstChild;c;c=c.nextSibling) lakad(c);
+  };
+  lakad(root);
+}
+(function(){
+  try{
+    if(typeof navigator!=='undefined' && /jsdom/i.test(navigator.userAgent||'')) return;   // mga test: hinahayaan ang ISO
+    const simula=()=>{
+      petsaAyusinDom(document.body);
+      new MutationObserver(ms=>{ ms.forEach(m=>{
+        if(m.type==='characterData') petsaAyusinDom(m.target);
+        else m.addedNodes.forEach(x=>petsaAyusinDom(x));
+      }); }).observe(document.body,{childList:true,subtree:true,characterData:true});
+    };
+    if(document.body) simula(); else document.addEventListener('DOMContentLoaded',simula);
+  }catch(e){ console.error('petsa fmt',e); }
+})();
+
+const APP_VERSION = 'v2026.12.12-L394';
 
 const LS = {
   get(k, d){ try{ const v=localStorage.getItem('blv_'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
