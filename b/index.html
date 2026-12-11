@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <meta name="theme-color" content="#1b3a2f">
 <title>Palaruan Branch</title>
-<!-- APP_VERSION_MARK: v2026.12.11-L386 -->
+<!-- APP_VERSION_MARK: v2026.12.11-L389 -->
 <!--
   PALARUAN BRANCH APP — isang file, lahat ng branch.
 
@@ -111,7 +111,7 @@ button.sm{padding:9px 10px;font-size:13px;width:auto}
    KONEKSYON — isang address lamang. Walang susi ng database dito.
    ============================================================ */
 const API = 'https://bipeeundccfcntgzwkkk.supabase.co/functions/v1/branch';
-const APP_VERSION = 'v2026.12.11-L386';
+const APP_VERSION = 'v2026.12.11-L389';
 
 const LS = {
   get(k, d){ try{ const v=localStorage.getItem('blv_'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
@@ -406,6 +406,7 @@ async function syncQueue(silent){
     // hintay bago sumuko.
     else if(item.kind==='taskphoto') res = await call('task_set', item.payload, {timeout:60000});
     else if(item.kind==='maintphoto') res = await call('maint_step', item.payload, {timeout:60000});   // L371
+    else if(item.kind==='equip') res = await call('equip_add', item.payload, {timeout:90000});   // L387
     else continue;
     const okOne = res && (res.ok===true) &&
       (!res.results || res.results.every(r=>r && r.ok!==false));
@@ -1634,6 +1635,12 @@ async function camShoot(){
       camBusy=false;
       return;
     }
+    if(layon==='equip'){   // L387 — litrato ng equipment
+      if(!eqB.d) eqB.d=eqBDraft();
+      eqB.d.photos.push(b64);
+      toast('📷 Kuha na.', 2500);
+      render(); camBusy=false; return;
+    }
     if(layon==='util'){   // l381 — litrato ng metro; ipapadala kasama ng basa
       const [, ush, uid] = String(task).split('|');
       if(utilUlit[ush]){ utilUlit[ush].foto[uid]=b64; }
@@ -1829,7 +1836,8 @@ function viewTala(){
   const mayUtil = uN>0 || !!(utilState && utilState.may_metro);   // L376 — lalabas lang kung may metro ang branch
   const tabs=[['log','📓','Logbook'],['open','🌅','Opening'],
               ['close','🌙','Closing'],['dala','🎒','Dalahin'],['maint','🔧',mN?'Maint ('+mN+')':'Maint']]
-             .concat(mayUtil?[['util','⚡',uN?'Util ('+uN+')':'Util']]:[]);
+             .concat(mayUtil?[['util','⚡',uN?'Util ('+uN+')':'Util']]:[])
+             .concat([['equip','🛠️','Equipment']]);   // L387
   if(utilState===null && navigator.onLine && session) setTimeout(loadUtil,0);
   const head=`<div class="card" style="padding:8px">
     <div class="grid" style="grid-template-columns:repeat(${tabs.length>5?3:5},1fr);gap:6px">
@@ -1842,7 +1850,57 @@ function viewTala(){
   if(talaTab==='dala')  return head + viewDalahin();
   if(talaTab==='maint') return head + viewMaint();
   if(talaTab==='util')  return head + viewUtil();
+  if(talaTab==='equip') return head + viewEquipB();   // L387
   return head + viewLogbook();
+}
+// ===== L387 — EQUIPMENT ng branch. Owner (Dis 11): "sa branch app, dapat may equipment din
+// tulad ng sa main app." Area muna, litrato muna (kailangan), + Susunod, kahit walang signal.
+// Si Owner ang mag-aapruba sa main app (presyo, sticker, serial).
+let eqB={data:null, area:LS.get('eqb_area',null), d:null, idag:0};
+function eqBDraft(){ return {name:'',qty:1,sticker:'',may_serial:false,serial:'',price:'',kopya:1,photos:[]}; }
+async function loadEquipB(){
+  const r=await call('equip_list',{});
+  if(r && r.ok){ eqB.data=r; if(eqB.area && !(r.areas||[]).some(a=>a.id===eqB.area&&a.active)) eqB.area=null; }
+  else if(!eqB.data) eqB.data={rows:[],areas:[],err:(r&&r.reason)||'Hindi nakuha'};
+  if(route==='tala' && talaTab==='equip') render();
+}
+function viewEquipB(){
+  if(eqB.data===null && navigator.onLine) setTimeout(loadEquipB,0);
+  const D=eqB.data||{rows:[],areas:[]}; const ar=(D.areas||[]).filter(a=>a.active);
+  const d=eqB.d||(eqB.d=eqBDraft());
+  const nakapila=queue.filter(x=>x.kind==='equip').length;
+  const grp={}; (D.rows||[]).forEach(r=>{ const k=r.area||'—'; (grp[k]=grp[k]||[]).push(r); });
+  return `<div class="card">
+    <b>🛠️ Magdagdag ng equipment</b>
+    ${D.err?`<p class="hint">⚠️ ${esc(D.err)}</p>`:''}
+    ${nakapila?`<p class="hint">📤 ${nakapila} nakapila — ipapadala pagbalik ng signal.</p>`:''}
+    <label>1. Area (mananatili hanggang palitan)</label>
+    ${ar.length?`<select id="eqb-area"><option value="">— pumili —</option>${ar.map(a=>`<option value="${esc(a.id)}" ${a.id===eqB.area?'selected':''}>${esc(a.name)}</option>`).join('')}</select>`
+      :'<p class="hint">Wala pang area ang branch na ito — hilingin kay Owner.</p>'}
+    ${eqB.area?`
+    <label>2. Litrato (kailangan)</label>
+    <div class="row"><button class="ghost" id="eqb-cam">📷 Kunan ng litrato</button></div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${d.photos.map((p,i)=>`<div style="position:relative"><img src="${p}" style="width:70px;height:70px;object-fit:cover;border-radius:6px"><button data-eqbdel="${i}" style="position:absolute;top:-6px;right:-6px;width:22px;height:22px;padding:0;border-radius:50%;font-size:11px">✕</button></div>`).join('')}</div>
+    <label>3. Pangalan</label>
+    <input id="eqb-name" list="eqb-names" value="${esc(d.name)}" placeholder="hal. Electric fan">
+    <datalist id="eqb-names">${(D.mga_pangalan||[]).map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
+    <div class="grid" style="grid-template-columns:1fr 1fr;gap:8px">
+      <div><label>Ilan</label><input id="eqb-qty" type="number" min="1" value="${esc(d.qty)}"></div>
+      <div><label>Sticker # — kusa. Pamalit lang: lampas 2000</label><input id="eqb-sticker" type="number" min="2001" placeholder="auto" value="${esc(d.sticker)}"></div>
+    </div>
+    <label style="display:block;margin-top:6px"><input type="checkbox" id="eqb-mayserial" ${d.may_serial?'checked':''} style="width:auto"> May serial number</label>
+    ${d.may_serial?`<input id="eqb-serial" value="${esc(d.serial)}" placeholder="serial (kung alam — kung hindi, si Manager ang maglalagay)">`:''}
+    <details style="margin-top:6px"><summary class="hint">Iba pa (presyo, ilang kopya)</summary>
+      <label>Presyo ₱ (kung alam)</label><input id="eqb-price" type="number" value="${esc(d.price)}">
+      <label>Ilang kopya (hiwalay bawat isa; magkakasunod ang sticker #)</label><input id="eqb-kopya" type="number" min="1" max="50" value="${esc(d.kopya)}">
+    </details>
+    <div class="sp"></div><button id="eqb-save">💾 I-save at + Susunod</button>
+    <p class="hint">Naidagdag ngayon: <b>${eqB.idag}</b>. Si Owner ang mag-aapruba.</p>`:''}
+  </div>
+  <div class="card"><b>📋 Equipment ng branch (${(D.rows||[]).length})</b>
+    ${Object.keys(grp).sort().map(k=>`<p style="margin:8px 0 2px"><b>📍 ${esc(k)}</b></p>${grp[k].map(r=>`<div class="hint" style="border-top:1px dashed #ddd;padding:3px 0">
+      ${r.sticker_no?'🏷️ #'+esc(String(r.sticker_no).padStart(4,'0'))+' · ':''}<b>${esc(r.name)}</b>${Number(r.qty)>1?' ×'+esc(r.qty):''}${r.pending?' · ⏳ hintay sa Owner':''}${r.serial_status==='kay_manager'?' · hintay ng serial':''}</div>`).join('')}`).join('')||'<p class="hint">Wala pa.</p>'}
+  </div>`;
 }
 
 /* ---- L376 — UTILITIES ----
@@ -2895,6 +2953,44 @@ function bind(){
     talaTab=b.dataset.talatab; logOpen=false; render(); refreshFor('tala', true);
   }));
   on('ck-retry', ()=>{ loadTasks(); loadPack(); });
+  // --- L387 EQUIPMENT ---
+  if(route==='tala' && talaTab==='equip'){
+    const $=id=>document.getElementById(id);
+    const kuha=()=>{ const d=eqB.d||(eqB.d=eqBDraft()); const g=id=>{ const e=$(id); return e?e.value:undefined; };
+      ['name','qty','sticker','serial','price','kopya'].forEach(k=>{ const v=g('eqb-'+k); if(v!==undefined) d[k]=v; });
+      const ms=$('eqb-mayserial'); if(ms) d.may_serial=ms.checked; return d; };
+    const ea=$('eqb-area'); if(ea) ea.addEventListener('change',()=>{ eqB.area=ea.value||null; LS.set('eqb_area',eqB.area); render(); });
+    // Camera lang (tulad ng ibang litrato sa branch app) — walang gallery.
+    on('eqb-cam',()=>{ kuha(); camOpen('equip','Litrato ng equipment','equip'); });
+    document.querySelectorAll('[data-eqbdel]').forEach(b=>b.addEventListener('click',()=>{ const d=kuha(); d.photos.splice(Number(b.dataset.eqbdel),1); render(); }));
+    const ms=$('eqb-mayserial'); if(ms) ms.addEventListener('change',()=>{ kuha(); render(); });
+    on('eqb-save', async ()=>{
+      const d=kuha();
+      if(!eqB.area){ toast('Pumili ng area.'); return; }
+      if(!d.photos.length){ toast('Kailangan ng litrato.'); return; }
+      if(!String(d.name||'').trim()){ toast('Ilagay ang pangalan.'); return; }
+      const st=parseInt(d.sticker,10);
+      if(String(d.sticker||'')!=='' && !(st>2000)){ toast('Ang 0001–2000 ay kusa at sunod-sunod — bawal laktawan. Pamalit lang: lampas 2000. Kung hindi, iwanang blangko.', 7000); return; }
+      const kop=Math.max(1,Math.min(50,parseInt(d.kopya,10)||1));
+      const mgaId=[];
+      for(let k=0;k<kop;k++){
+        const cid='eqb_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8)+'_'+k; mgaId.push(cid);
+        const ok=enqueue('equip',{client_id:cid,
+          photos:d.photos.slice(),
+          item:{name:String(d.name).trim(), area_id:eqB.area, qty:kop>1?1:(parseInt(d.qty,10)||1),
+                sticker_no:st>=1?st+k:'', may_serial:!!d.may_serial, serial:kop>1?'':(d.serial||''), price:d.price||''}});
+        if(!ok) break;
+      }
+      eqB.idag+=kop; eqB.d=eqBDraft(); render();
+      if(navigator.onLine){ await syncQueue(true); eqB.data=null; await loadEquipB();
+        // L388 — sabihin agad kung aling sticker ang ididikit
+        const R=(eqB.data&&eqB.data.rows)||[];
+        const lis=mgaId.map(c=>R.find(r=>r.client_id===c)).filter(r=>r&&r.sticker_no).map(r=>'#'+String(r.sticker_no).padStart(4,'0')+' '+r.name);
+        if(lis.length) toast('🏷️ Idikit ang sticker: '+lis.join(', '), 9000);
+      }
+      try{ camOpen('equip','Litrato ng equipment','equip'); }catch(e){}   // + Susunod: bukas agad ang camera
+    });
+  }
 
   // --- CHECKLIST: tsek, laktaw, alis ---
   const ckSet=async(id, status, reason)=>{
