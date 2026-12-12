@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <meta name="theme-color" content="#1b3a2f">
 <title>Palaruan Branch</title>
-<!-- APP_VERSION_MARK: v2026.12.12-L395 -->
+<!-- APP_VERSION_MARK: v2026.12.12-L397 -->
 <!--
   PALARUAN BRANCH APP — isang file, lahat ng branch.
 
@@ -161,7 +161,7 @@ function petsaAyusinDom(root){
   }catch(e){ console.error('petsa fmt',e); }
 })();
 
-const APP_VERSION = 'v2026.12.12-L395';
+const APP_VERSION = 'v2026.12.12-L397';
 
 const LS = {
   get(k, d){ try{ const v=localStorage.getItem('blv_'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
@@ -1939,8 +1939,9 @@ function viewEquipB(){
       <div><label>Qty (bawat isa may sariling sticker)</label><input id="eqb-kopya" type="number" min="1" max="200" value="${esc(d.kopya)}"></div>
       <div><label>Sticker # — kusa. Pamalit lang: lampas 2000</label><input id="eqb-sticker" type="number" min="2001" placeholder="auto" value="${esc(d.sticker)}"></div>
     </div>
-    <label style="display:block;margin-top:6px"><input type="checkbox" id="eqb-mayserial" ${d.may_serial?'checked':''} style="width:auto"> May serial number</label>
-    ${d.may_serial?`<input id="eqb-serial" value="${esc(d.serial)}" placeholder="serial (kung alam — kung hindi, si Manager ang maglalagay)">`:''}
+    <label style="margin-top:6px">Serial number <span class="hint">(kung alam; kapag Qty lampas 1, si Manager ang maglalagay)</span></label>
+    <input id="eqb-serial" value="${esc(d.serial||'')}" placeholder="iwanang blangko kung wala">
+    <label style="display:block;margin-top:2px"><input type="checkbox" id="eqb-mayserial" ${d.may_serial?'checked':''} style="width:auto"> May serial pero hindi pa alam — si Manager ang maglalagay</label>
     <div style="margin-top:6px"><!-- L395: laging nakalabas (Owner, Dis 12) -->
       <label>Presyo ₱ (kung alam)</label><input id="eqb-price" type="number" value="${esc(d.price)}">
     </div>
@@ -3041,7 +3042,7 @@ function bind(){
       enqueue('equip',{client_id:cid,
         photos:d.photos.slice(),
         item:{name:String(d.name).trim(), area_id:eqB.area, qty:1, kopya:kop,
-              sticker_no:st>=1?st:'', may_serial:!!d.may_serial, serial:kop>1?'':(d.serial||''), price:d.price||''}});
+              sticker_no:st>=1?st:'', may_serial:!!d.may_serial||(kop>1&&!!String(d.serial||'').trim()), serial:kop>1?'':(d.serial||''), price:d.price||''}});
       eqB.idag+=kop; eqB.d=eqBDraft(); render();
       if(navigator.onLine){ await syncQueue(true); eqB.data=null; await loadEquipB();
         // L388 — sabihin agad kung aling sticker ang ididikit
