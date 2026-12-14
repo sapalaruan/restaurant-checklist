@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <meta name="theme-color" content="#1b3a2f">
 <title>Palaruan Branch</title>
-<!-- APP_VERSION_MARK: v2026.12.14-L413 -->
+<!-- APP_VERSION_MARK: v2026.12.14-L424 -->
 <!--
   PALARUAN BRANCH APP — isang file, lahat ng branch.
 
@@ -161,7 +161,7 @@ function petsaAyusinDom(root){
   }catch(e){ console.error('petsa fmt',e); }
 })();
 
-const APP_VERSION = 'v2026.12.14-L413';
+const APP_VERSION = 'v2026.12.14-L424';
 
 const LS = {
   get(k, d){ try{ const v=localStorage.getItem('blv_'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
@@ -1676,7 +1676,24 @@ async function camShoot(){
     const w=Math.min(v.videoWidth, maxW);
     const h=Math.round(v.videoHeight * (w/v.videoWidth));
     const c=document.createElement('canvas'); c.width=w; c.height=h;
-    c.getContext('2d').drawImage(v,0,0,w,h);
+    const cx=c.getContext('2d'); cx.drawImage(v,0,0,w,h);
+    // L424 — Owner (Dis 14): "baka pinipili lang nya from album". Nakatatak SA MISMONG LITRATO
+    // ang petsa, oras, pangalan, tindahan, gawain at GPS — hindi na magagamit sa ibang araw.
+    try{
+      // laging oras ng Pilipinas, kahit mali ang time zone ng telepono
+      const pt={}; new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit',
+        hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true}).formatToParts(new Date(kuha)).forEach(x=>pt[x.type]=x.value);
+      const petsa=pt.month+'/'+pt.day+'/'+pt.year+' '+pt.hour+':'+pt.minute+':'+pt.second+' '+String(pt.dayPeriod||'').toUpperCase();
+      const gg=camGps||{};
+      const L1=petsa+' · '+((session&&session.staff_name)||'')+' · '+String((session&&session.store_id)||'').toUpperCase();
+      const L2=String(camTask.text||'').slice(0,70)+(gg.lat!=null?' · GPS '+Number(gg.lat).toFixed(5)+','+Number(gg.lng).toFixed(5):' · walang GPS');
+      const fs=Math.max(14, Math.round(w/38)), pad=Math.round(fs*0.4), bh=fs*2+pad*3;
+      cx.fillStyle='rgba(0,0,0,0.62)'; cx.fillRect(0,h-bh,w,bh);
+      cx.fillStyle='#FFEB3B'; cx.font='bold '+fs+'px sans-serif'; cx.textBaseline='top';
+      cx.fillText(L1, pad, h-bh+pad, w-pad*2);
+      cx.fillStyle='#FFFFFF'; cx.font=fs+'px sans-serif';
+      cx.fillText(L2, pad, h-bh+pad*2+fs, w-pad*2);
+    }catch(e){ console.error('tatak',e); }
     const b64=c.toDataURL('image/jpeg', 0.5);
     const task=camTask.id, g=camGps||{};
     camClose();
@@ -1694,6 +1711,17 @@ async function camShoot(){
       eqB.d.photos.push(b64);
       toast('📷 Kuha na.', 2500);
       render(); camBusy=false; return;
+    }
+    if(layon==='util_hingi'){   // L422 — litratong hiningi ni Manager
+      const hid=String(task).split('|')[1];
+      camBusy=false;
+      if(!navigator.onLine){ toast('Kailangan ng signal para maipadala ang litrato. Kunan ulit kapag may signal.', 6000); render(); return; }
+      toast('📷 Ipinapadala…', 3000);
+      call('util_photo', {hold_id:hid, photo:b64}, {timeout:30000}).then(r=>{
+        if(r && r.ok){ toast('✓ Naipadala kay Manager ang litrato.', 5000); utilState=null; loadUtil(); }
+        else toast('⚠️ '+((r&&r.reason)||'Hindi naipadala — subukan ulit.'), 7000);
+        render(); });
+      return;
     }
     if(layon==='util'){   // l381 — litrato ng metro; ipapadala kasama ng basa
       const [, ush, uid] = String(task).split('|');
@@ -1807,7 +1835,8 @@ async function loadShiftMe(){
                             closing:Array.isArray(r.closing_kulang)?r.closing_kulang:[],   // L391
                             pwedeBukas:r.pwede_bukas===true, bukasNa:r.bukas_na===true};   // L360
                  // L355c — itala na NAKITA niya (ito ang simula ng bilang ng araw).
-                 if(shiftMe.care.length && careList===null) setTimeout(loadCare,0); }
+                 if(shiftMe.care.length && careList===null) setTimeout(loadCare,0);
+                 if(navigator.onLine && utilState===null) setTimeout(loadUtil,0); }   // L422 — para makita ang hiling na litrato
   else if(shiftMe===null){
     // PALYADO ANG PAGTATANONG — walang signal, o luma pa ang server.
     // Huwag itago ang TIME IN: kapag itinago, WALA siyang mapipindot at
@@ -1887,7 +1916,7 @@ function logQueued(){
 }
 function viewTala(){
   const mN=maintKulangN();
-  const uN=((shiftMe&&shiftMe.util)||[]).length;
+  const uN=((shiftMe&&shiftMe.util)||[]).length + ((utilState&&Array.isArray(utilState.hingi))?utilState.hingi.length:0);   // L422
   const mayUtil = uN>0 || !!(utilState && utilState.may_metro);   // L376 — lalabas lang kung may metro ang branch
   const tabs=[['log','📓','Logbook'],['open','🌅','Opening'],
               ['close','🌙','Closing'],['dala','🎒','Dalahin'],['maint','🔧',mN?'Maint ('+mN+')':'Maint']]
@@ -1968,7 +1997,7 @@ async function loadUtil(){
   if(utilBusy || !session) return; utilBusy=true;
   const r = await call('util_state', {});
   utilBusy=false;
-  if(r && r.ok){ utilState=r; if(shiftMe && Array.isArray(r.kulang)) shiftMe.util=r.kulang; if(route==='tala' && !camTask) render(); }
+  if(r && r.ok){ utilState=r; if(shiftMe && Array.isArray(r.kulang)) shiftMe.util=r.kulang; if((route==='tala'||abisoBukas||(r.hingi||[]).length) && !camTask) render(); }
   else if(r && !r.offline && utilState===null){ utilState={may_metro:false}; }
 }
 function viewUtil(){
@@ -1992,7 +2021,16 @@ function viewUtil(){
       <div class="sp"></div><button data-uput="${sh}">💾 I-save ang basa</button>
     </div>`;
   };
-  const html = blk('opening','🌅 Basa sa PAGBUKAS') + blk('closing','🌙 Basa sa PAGSARA');
+  // L422 — hiling ni Manager: litrato ng metro (wala siya sa branch).
+  const hg=Array.isArray(U.hingi)?U.hingi:[];
+  const hgHtml = hg.length ? `<div class="card" style="border:2px solid var(--harang, #C62828);">
+      <h2 style="margin-top:0">📷 Hinihinging litrato ng metro</h2>
+      ${hg.map(x=>`<div style="border-top:1px dashed #ddd;padding:6px 0">
+        <b>${esc(x.metro||'')}</b> <span class="hint">· ${esc(String(x.petsa||''))} ${x.shift==='opening'?'pagbukas':'pagsara'} · hiningi ni ${esc(x.ni||'Manager')}</span>
+        ${x.tala?`<div class="hint">“${esc(x.tala)}”</div>`:''}
+        <button data-uhingi="${esc(x.id)}" data-umetro="${esc(x.metro||'')}" style="margin-top:4px">📷 Kunan ang metro</button></div>`).join('')}
+      <p class="hint">Kunan nang malinaw ang <b>buong numero</b> ng metro.</p></div>` : '';
+  const html = hgHtml + blk('opening','🌅 Basa sa PAGBUKAS') + blk('closing','🌙 Basa sa PAGSARA');
   return html || `<div class="card"><p class="hint">Walang metrong babasahin ngayon.</p></div>`;
 }
 function buksanUtil(){ route='tala'; talaTab='util'; utilState=null; render(); if(navigator.onLine) loadUtil(); }
@@ -2291,6 +2329,8 @@ function abisoItems(){
   });
   const n=(a)=>Array.isArray(a)?a.length:0;
   if(n(sm.util)) L.push({ic:'⚡',t:'Basahin ang metro — '+sm.util.map(x=>x==='opening'?'Pagbukas':'Pagsara').join(' at '),go:'util',pula:true});
+  const hg=(typeof utilState!=='undefined'&&utilState&&Array.isArray(utilState.hingi))?utilState.hingi:[];   // L422
+  if(hg.length) L.push({ic:'📷',t:'Humingi ng litrato ng metro si '+esc(hg[0].ni||'Manager')+': '+hg.map(x=>esc(x.metro||'')).join(', '),go:'util',pula:true});
   if(n(sm.maint)) L.push({ic:'🔧',t:'Maintenance ngayong araw: '+sm.maint.map(x=>esc(x.name)).join(', '),go:'maint',pula:true});
   if(n(sm.maintParating)) L.push({ic:'🔧',t:'Paparating na maintenance: '+sm.maintParating.map(x=>esc(x.name)+' ('+esc(x.due||'')+')').join(', '),go:'maint',pula:false});
   if(n(sm.care)) L.push({ic:'📋',t:'May CARE kang sasagutin ('+sm.care.length+')',go:'care',pula:true});
@@ -3156,6 +3196,8 @@ function bind(){
     else render();
   }));
   document.querySelectorAll('[data-umt]').forEach(i=>i.addEventListener('input',()=>{ utilDraft[i.dataset.umt]=i.value; }));
+  document.querySelectorAll('[data-uhingi]').forEach(b=>b.addEventListener('click',()=>{   // L422
+    camOpen('uhingi|'+b.dataset.uhingi, 'Litrato ng metro: '+(b.dataset.umetro||''), 'util_hingi'); }));
   document.querySelectorAll('[data-uput]').forEach(b=>b.addEventListener('click', async()=>{
     const sh=b.dataset.uput; const M=((utilState&&utilState[sh]&&utilState[sh].meters)||[]);
     const readings={};
