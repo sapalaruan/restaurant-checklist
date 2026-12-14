@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <meta name="theme-color" content="#1b3a2f">
 <title>Palaruan Branch</title>
-<!-- APP_VERSION_MARK: v2026.12.14-L405 -->
+<!-- APP_VERSION_MARK: v2026.12.14-L407 -->
 <!--
   PALARUAN BRANCH APP — isang file, lahat ng branch.
 
@@ -161,7 +161,7 @@ function petsaAyusinDom(root){
   }catch(e){ console.error('petsa fmt',e); }
 })();
 
-const APP_VERSION = 'v2026.12.14-L405';
+const APP_VERSION = 'v2026.12.14-L407';
 
 const LS = {
   get(k, d){ try{ const v=localStorage.getItem('blv_'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
@@ -288,6 +288,9 @@ let logDraft       = {kind:'', body:'', abot:false, tell:false};
 let logOpen        = false;                 // bukas ba ang form?
 // CHECKLIST. Opening, closing, at ang dalahin na kagamitan.
 let ckRows         = null;                  // task + sagot ngayong araw
+// L406 — Owner (Dis 14): "always notify staff when she has tasks to do everytime she logs in
+// if she has not done it or misses it." Lumalabas pagka-login at tuwing bubuksan ang app.
+let abisoBukas = !!LS.get('session', null);
 let ckSent         = null;                  // naisumite na ngayong araw
 let ckPetsa        = null;
 let ckPack         = null;                  // ang laging dinadala
@@ -1571,7 +1574,8 @@ function render(){
   // sa "Iba pa". Hangga't hindi siya naka-time in, nakikita niya ito kahit
   // saan siya pumunta. Kinukuha ang kalagayan isang beses kada pagpasok.
   if(shiftMe===null && navigator.onLine) setTimeout(loadShiftMe,0);
-  app.innerHTML = viewShiftBar() + html;
+  if(abisoBukas && ckRows===null && navigator.onLine && !window.__abisoCk){ window.__abisoCk=true; setTimeout(()=>{ loadTasks().finally(()=>{ window.__abisoCk=false; }); },0); }
+  app.innerHTML = viewAbiso() + viewShiftBar() + html;
   bind(); updateBar();
 }
 
@@ -1865,7 +1869,7 @@ async function loadTasks(){
   if(!session || !navigator.onLine) return;
   const r = await call('tasks_list', {});
   if(r && r.ok){ ckRows=r.rows||[]; ckSent=r.naisumite||[]; ckPetsa=r.petsa||null;
-    if(route==='tala') render(); }
+    if(route==='tala' || abisoBukas) render(); }
 }
 async function loadPack(){
   if(!session || !navigator.onLine) return;
@@ -2271,6 +2275,48 @@ function shiftOras(t){
     {timeZone:'Asia/Manila',hour:'numeric',minute:'2-digit'}); }
   catch(e){ return ''; }
 }
+/* L406 — ANG ABISO PAGPASOK: lahat ng hindi pa nagagawa o lumampas na, sa isang tingin. */
+function hhmmNgayon(){ const d=new Date(); return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); }
+function abisoItems(){
+  const L=[]; const now=hhmmNgayon(); const sm=shiftMe||{};
+  if(shiftMe && !sm.in) L.push({ic:'⏰',t:'Hindi ka pa naka-TIME IN',go:'',pula:true});
+  ['opening','closing'].forEach(w=>{
+    const rows=(ckRows||[]).filter(r=>r.checklist===w && !r.status);
+    if(!rows.length) return;
+    const lampas=rows.filter(r=>r.time && String(r.time).padStart(5,'0')<=now);
+    const lbl=w==='opening'?'🌅 Opening':'🌙 Closing';
+    if(lampas.length) L.push({ic:'',t:`${lbl} — ${lampas.length} LAMPAS NA ANG ORAS: `+lampas.slice(0,6).map(r=>esc(r.text)+' ('+esc(r.time)+')').join(', ')+(lampas.length>6?' …':''),go:w==='opening'?'open':'close',pula:true});
+    const pa=rows.length-lampas.length;
+    if(pa) L.push({ic:'',t:`${lbl} — ${pa} gagawin pa mamaya`,go:w==='opening'?'open':'close',pula:false});
+  });
+  const n=(a)=>Array.isArray(a)?a.length:0;
+  if(n(sm.util)) L.push({ic:'⚡',t:'Basahin ang metro — '+sm.util.map(x=>x==='opening'?'Pagbukas':'Pagsara').join(' at '),go:'util',pula:true});
+  if(n(sm.maint)) L.push({ic:'🔧',t:'Maintenance ngayong araw: '+sm.maint.map(x=>esc(x.name)).join(', '),go:'maint',pula:true});
+  if(n(sm.maintParating)) L.push({ic:'🔧',t:'Paparating na maintenance: '+sm.maintParating.map(x=>esc(x.name)+' ('+esc(x.due||'')+')').join(', '),go:'maint',pula:false});
+  if(n(sm.care)) L.push({ic:'📋',t:'May CARE kang sasagutin ('+sm.care.length+')',go:'care',pula:true});
+  if(n(sm.padalaLampas)) L.push({ic:'📦',t:sm.padalaLampas.length+' padala — lampas 2 araw, tanggapin o tanggihan',go:'dala',pula:true});
+  if(n(sm.audit)) L.push({ic:'🔍',t:'Audit ni Owner — '+sm.audit.length+' item na bibilangin',go:'',pula:true});
+  if(n(sm.kulang)) L.push({ic:'🔢',t:'Bilangin araw-araw — '+sm.kulang.length+' item',go:'',pula:true});
+  if(n(sm.closing)) L.push({ic:'🌙',t:'Kulang sa closing: '+sm.closing.map(x=>esc(typeof x==='string'?x:(x.reason||x.name||''))).join(', '),go:'close',pula:true});
+  return L;
+}
+function viewAbiso(){
+  if(!abisoBukas || !session || shiftMe===null || (ckRows===null && navigator.onLine)) return '';
+  if(shiftMe && shiftMe.out) { abisoBukas=false; return ''; }   // tapos na ang shift
+  const L=abisoItems();
+  if(!L.length){ abisoBukas=false; return ''; }
+  return `<div id="abiso-sheet" style="position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:16px;">
+    <div class="card" style="max-width:520px;width:100%;margin-top:20px;border:2px solid var(--harang, #C62828);">
+      <h2 style="margin-top:0;color:var(--harang, #C62828);">📋 MGA GAGAWIN MO — ${esc(session.staff_name||'')}</h2>
+      <p class="hint">Hindi pa nagagawa o lumampas na ang oras. Gawin bago mag-TIME OUT.</p>
+      ${L.map(x=>`<div style="border-top:1px solid var(--line);padding:8px 0;${x.pula?'color:var(--harang, #C62828);':''}">
+        ${x.ic} ${x.t}
+        ${x.go?`<div class="sp"></div><button class="ghost" data-abgo="${x.go}" style="padding:6px 10px;">Buksan ›</button>`:''}
+      </div>`).join('')}
+      <div class="sp"></div>
+      <button id="abiso-ok">✓ NAKITA KO NA</button>
+    </div></div>`;
+}
 function viewShiftBar(){
   if(!session || shiftMe===null) return '';          // hindi pa alam: tahimik
   const pasok=shiftMe.in, labas=shiftMe.out;
@@ -2571,6 +2617,7 @@ function bind(){
     // akala ng staff hindi pa naipapadala.
     pendingCarries=null; balikList=null; countList=null;
     loadCarry();
+    abisoBukas=true; ckRows=null; shiftMe=null; if(navigator.onLine) loadTasks();   // L406
     render();
     // WALANG LITRATO SA PAG-LOGIN (L225). Ang pagbukas ng app ay HINDI
     // pagdating sa tindahan — pwedeng nasa bahay pa siya, o binuksan lang
@@ -3096,6 +3143,18 @@ function bind(){
   on('sh-maint', buksanMaint);   // L371
   on('sh-maint2', buksanMaint);  // L375
   on('sh-util', buksanUtil);     // L376
+  // L406 — abiso pagpasok
+  on('abiso-ok', ()=>{ abisoBukas=false; render(); });
+  document.querySelectorAll('[data-abgo]').forEach(b=>b.addEventListener('click',()=>{
+    abisoBukas=false; const g=b.dataset.abgo;
+    if(g==='open'){ route='tala'; talaTab='open'; render(); }
+    else if(g==='close') buksanClosing();
+    else if(g==='util') buksanUtil();
+    else if(g==='maint') buksanMaint();
+    else if(g==='care'){ route='staff'; render(); }
+    else if(g==='dala') buksanDala();
+    else render();
+  }));
   document.querySelectorAll('[data-umt]').forEach(i=>i.addEventListener('input',()=>{ utilDraft[i.dataset.umt]=i.value; }));
   document.querySelectorAll('[data-uput]').forEach(b=>b.addEventListener('click', async()=>{
     const sh=b.dataset.uput; const M=((utilState&&utilState[sh]&&utilState[sh].meters)||[]);
