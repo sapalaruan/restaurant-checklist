@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <meta name="theme-color" content="#1b3a2f">
 <title>Palaruan Branch</title>
-<!-- APP_VERSION_MARK: v2026.12.14-L424 -->
+<!-- APP_VERSION_MARK: v2026.12.15-L433 -->
 <!--
   PALARUAN BRANCH APP — isang file, lahat ng branch.
 
@@ -161,7 +161,7 @@ function petsaAyusinDom(root){
   }catch(e){ console.error('petsa fmt',e); }
 })();
 
-const APP_VERSION = 'v2026.12.14-L424';
+const APP_VERSION = 'v2026.12.15-L433';
 
 const LS = {
   get(k, d){ try{ const v=localStorage.getItem('blv_'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
@@ -1684,15 +1684,25 @@ async function camShoot(){
       const pt={}; new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit',
         hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true}).formatToParts(new Date(kuha)).forEach(x=>pt[x.type]=x.value);
       const petsa=pt.month+'/'+pt.day+'/'+pt.year+' '+pt.hour+':'+pt.minute+':'+pt.second+' '+String(pt.dayPeriod||'').toUpperCase();
+      // L433 — Owner (Dis 15): sa ibaba — petsa, oras, staff, tindahan, GPS; sa ilalim — ang gawain.
       const gg=camGps||{};
-      const L1=petsa+' · '+((session&&session.staff_name)||'')+' · '+String((session&&session.store_id)||'').toUpperCase();
-      const L2=String(camTask.text||'').slice(0,70)+(gg.lat!=null?' · GPS '+Number(gg.lat).toFixed(5)+','+Number(gg.lng).toFixed(5):' · walang GPS');
-      const fs=Math.max(14, Math.round(w/38)), pad=Math.round(fs*0.4), bh=fs*2+pad*3;
+      const loc=gg.lat!=null ? '📍 '+Number(gg.lat).toFixed(5)+','+Number(gg.lng).toFixed(5)+(gg.acc!=null?' ±'+gg.acc+'m':'') : '📍 walang GPS';
+      const L1=[petsa, (session&&session.staff_name)||'', String((session&&session.store_id)||'').toUpperCase(), loc].filter(Boolean).join(' · ');
+      const fs=Math.max(14, Math.round(w/38)), pad=Math.round(fs*0.4), max=w-pad*2;
+      cx.font=fs+'px sans-serif';
+      const mw=t=>{ try{ return cx.measureText(t).width; }catch(e){ return t.length*fs*0.55; } };
+      const lines=[]; let cur='';
+      String(camTask.text||'').replace(/\s+/g,' ').trim().split(' ').filter(Boolean).forEach(wd=>{
+        if(lines.length>=2) return;
+        const t=cur?cur+' '+wd:wd;
+        if(cur && mw(t)>max){ lines.push(cur); cur=wd; } else cur=t; });
+      if(cur && lines.length<2) lines.push(cur);
+      const n=1+lines.length, bh=fs*n+pad*(n+1);
       cx.fillStyle='rgba(0,0,0,0.62)'; cx.fillRect(0,h-bh,w,bh);
-      cx.fillStyle='#FFEB3B'; cx.font='bold '+fs+'px sans-serif'; cx.textBaseline='top';
-      cx.fillText(L1, pad, h-bh+pad, w-pad*2);
+      cx.textBaseline='top';
+      cx.fillStyle='#FFEB3B'; cx.font='bold '+fs+'px sans-serif'; cx.fillText(L1, pad, h-bh+pad, max);
       cx.fillStyle='#FFFFFF'; cx.font=fs+'px sans-serif';
-      cx.fillText(L2, pad, h-bh+pad*2+fs, w-pad*2);
+      lines.forEach((t,k)=>cx.fillText(t, pad, h-bh+pad*(k+2)+fs*(k+1), max));
     }catch(e){ console.error('tatak',e); }
     const b64=c.toDataURL('image/jpeg', 0.5);
     const task=camTask.id, g=camGps||{};
