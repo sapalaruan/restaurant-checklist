@@ -161,21 +161,41 @@ function petsaAyusinDom(root){
   }catch(e){ console.error('petsa fmt',e); }
 })();
 
-const APP_VERSION = 'v2026.12.15-L433';
+const APP_VERSION = 'v2026.12.15-L435';
 
 const LS = {
   get(k, d){ try{ const v=localStorage.getItem('blv_'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
   // Ibinabalik kung NAITABI ba talaga. Mahalaga ito sa litrato: malaki ito,
   // at kapag napuno ang telepono, dating tahimik itong bumabagsak — at
   // aakalain ng staff na naitala na.
-  set(k, v){ try{ localStorage.setItem('blv_'+k, JSON.stringify(v)); return true; }
+  set(k, v){ if(window.__viewAs) return true;   // L435 — VIEW AS: walang naitatabi sa telepono
+             try{ localStorage.setItem('blv_'+k, JSON.stringify(v)); return true; }
              catch(e){ return false; } },
-  del(k){ try{ localStorage.removeItem('blv_'+k); }catch(e){} }
+  del(k){ if(window.__viewAs) return; try{ localStorage.removeItem('blv_'+k); }catch(e){} }
 };
 
 let deviceToken = LS.get('device_token', null);
 let deviceId    = LS.get('device_id', null);
 let session     = LS.get('session', null);   // {token, store_id, staff_name, at}
+// L435 — VIEW AS ng May-ari. Binubuksan mula sa main app (👁️ View As → Branch app):
+// b/#viewas=TOKEN&n=PANGALAN&s=TINDAHAN. TINGIN LANG — hinaharangan sa server (edge)
+// ang lahat ng hindi pagbasa, at dito rin: walang order, print, camera, o pila.
+// Hindi sine-save: pag-refresh, wala na ang VIEW AS.
+const VIEWAS_BASA = new Set(['menu','state','pending','balik_list','count_list','recv_list','xfer_list',
+  'log_list','tasks_list','shift_me','pack_view','care_list','sched_me','remit_mine','maint_list',
+  'util_state','equip_list']);
+(function(){ try{
+  const h=String(location.hash||'');
+  const m=/[#&]viewas=([0-9a-f]{64})/.exec(h);
+  if(!m) return;
+  const q=new URLSearchParams(h.slice(1));
+  window.__viewAs={name:q.get('n')||'', store:q.get('s')||''};
+  session={token:m[1], store_id:window.__viewAs.store, staff_name:window.__viewAs.name, at:Date.now(), viewas:true};
+  try{ history.replaceState(null,'',location.pathname+location.search); }catch(e){}
+}catch(e){ console.error('viewas',e); } })();
+function viewAsBawal(ano){
+  toast('👁️ VIEW AS — tingin lang. Hindi ito tumatakbo'+(ano?': '+ano:'')+'.', 3500);
+}
 let menu        = LS.get('menu', null);      // huling menu — gumagana offline
 // L290 — ANG KATEGORYA NG GASTOS.
 //
@@ -372,6 +392,10 @@ function uid(){
    TAWAG SA PINTO
    ============================================================ */
 async function call(path, body, opts){
+  if(window.__viewAs && !VIEWAS_BASA.has(path)){   // L435
+    viewAsBawal(path);
+    return {ok:false, code:'view_as', reason:'👁️ VIEW AS — tingin lang. Walang nagagalaw sa account niya.'};
+  }
   const h = {'Content-Type':'application/json'};
   // ANG SARILING TOKEN. Ginagamit lang ito ng naka-pilang LABAS: pagkatapos
   // ng logout ay wala nang session, pero kailangan pa ring maipadala ang
@@ -394,6 +418,7 @@ async function call(path, body, opts){
     if(j && j.ok===false && !(opts && opts.token)
        && (j.code==='no_session'||j.code==='expired'||j.code==='revoked')){
       session=null; LS.del('session');
+      if(window.__viewAs){ window.__viewAs.tapos=true; render(); return j; }   // L435
       if(j.code==='revoked'){ deviceToken=null; deviceId=null; LS.del('device_token'); LS.del('device_id'); }
       render();
     }
@@ -409,6 +434,7 @@ async function call(path, body, opts){
    Kahit mamatay ang signal sa gitna, hindi nawawala ang benta.
    ============================================================ */
 function enqueue(kind, payload){
+  if(window.__viewAs){ viewAsBawal(kind); return; }   // L435
   queue.push({kind, payload, at: Date.now()});
   const ok = LS.set('queue', queue);
   // HINDI NAITABI SA TELEPONO. Nasa memorya pa ito at ipapadala kung may
@@ -422,6 +448,7 @@ function enqueue(kind, payload){
   return ok;
 }
 async function syncQueue(silent){
+  if(window.__viewAs) return;   // L435
   if(syncing) return;
   // Ang LABAS ay may sariling token, kaya naipapadala ito kahit wala nang
   // nakapasok. Kung hindi, maiiwan ang litrato ng paglabas hanggang sa
@@ -1377,6 +1404,7 @@ function printerBantay(dev){
 // Kumonekta nang WALANG pagpili ng device: ang dating printer, o ang
 // pinayagan na noon (getDevices, kung meron sa Chrome na ito).
 async function printerTahimik(){
+  if(window.__viewAs) return;   // L435
   if(printer && printer.dev && printer.dev.gatt.connected) return printer;
   let dev = printer && printer.dev;
   try{
@@ -1421,6 +1449,7 @@ async function connectPrinter(){
 }
 
 async function printStub(order){
+  if(window.__viewAs){ viewAsBawal('print'); return; }   // L435
   if(!await printerTahimik()){
     // Walang dating printer na makokonekta nang tahimik: pagpili ng device
     // (gumagana lang kapag galing sa pindot).
@@ -1499,7 +1528,7 @@ let lastOrder = null;
 // pagkarehistro ng telepono — PIN lang ang kailangan ulit.
 function touch(){ lastTouch=Date.now(); }
 function idleCheck(){
-  if(!session) return;
+  if(!session || window.__viewAs) return;   // L435 — 2 oras ang VIEW AS sa server
   if(Date.now()-lastTouch < IDLE_MS) return;
   if(queue.length) syncQueue(true);
   session=null; LS.del('session'); route='pos'; cart=[]; window.__payOpen=false;
@@ -1511,11 +1540,33 @@ setInterval(idleCheck, 30000);
 ['click','keydown','touchstart'].forEach(ev=>
   document.addEventListener(ev, touch, {passive:true, capture:true}));
 
+function viewAsBar(){
+  let el=document.getElementById('viewas-bar');
+  if(!window.__viewAs){ if(el) el.remove(); return; }
+  if(!el){
+    el=document.createElement('div'); el.id='viewas-bar';
+    el.style.cssText='position:sticky;top:0;z-index:100000;background:#8A4A12;color:#fff;padding:7px 10px;'
+      +'font-size:12px;display:flex;gap:8px;align-items:center;justify-content:space-between;';
+    document.body.insertBefore(el, document.body.firstChild);
+  }
+  el.innerHTML='<span>👁️ <b>VIEW AS</b> — '+esc(window.__viewAs.name)+' · '+esc(String(window.__viewAs.store).toUpperCase())
+    +' · tingin lang</span><button id="viewas-close" style="margin:0;padding:3px 8px;font-size:11px;'
+    +'background:#fff;color:#8A4A12;border:0;border-radius:5px;width:auto;">✕ Isara</button>';
+  const b=document.getElementById('viewas-close');
+  if(b) b.onclick=()=>{ window.__viewAs.tapos=true; session=null; render(); try{ window.close(); }catch(e){} };
+}
 function render(){
   paintBranchName();
   const app=document.getElementById('app');
   const nav=document.getElementById('nav');
-  if(!deviceToken){ app.innerHTML=viewActivate(); nav.style.display='none'; bind(); updateBar(); return; }
+  viewAsBar();   // L435
+  if(window.__viewAs && (!session || window.__viewAs.tapos)){
+    nav.style.display='none';
+    app.innerHTML='<div class="card" style="margin:16px;padding:16px;text-align:center;">'
+      +'<p>👁️ Tapos na ang VIEW AS.</p><p class="hint">Bumalik sa main app → 👁️ View As → Branch app para tumingin ulit.</p></div>';
+    updateBar(); return;
+  }
+  if(!deviceToken && !window.__viewAs){ app.innerHTML=viewActivate(); nav.style.display='none'; bind(); updateBar(); return; }
   if(!session){
     app.innerHTML=viewLogin(); nav.style.display='none'; bind(); updateBar();
     // Walang listahan pa (bagong telepono, o bagong tao na naidagdag):
@@ -1627,6 +1678,7 @@ function gpsNow(){
 // purpose: 'task' (checklist) o 'shift' (pasok/labas). Ang 'task' ang
 // default, kaya walang nagbago sa dating tawag.
 async function camOpen(taskId, text, purpose, kind){
+  if(window.__viewAs){ viewAsBawal('camera'); return; }   // L435
   if(camBusy) return;
   camBusy=true;
   camTask={id:taskId, text:text, purpose:purpose||'task', kind:kind||null}; camGps=null;
@@ -3535,6 +3587,7 @@ function nextOrderNo(){
 }
 
 async function finishOrder(){
+  if(window.__viewAs){ viewAsBawal('order'); return; }   // L435
   if(busy || !cart.length) return;
   busy=true;
   const dsel=document.getElementById('pay-disc');
@@ -3577,6 +3630,7 @@ async function finishOrder(){
 (function start(){
   render();
   if(session){ loadMenu(); refreshState(); syncQueue(true); }
+  if(window.__viewAs && session){ try{ loadCarry(); loadTasks(); loadShiftMe(); }catch(e){} }   // L435 — gaya ng pagka-login
   // Ang PWA ay nananatiling bukas buong gabi — i-refresh ang bilang paminsan.
   setInterval(()=>{ if(session && route==='kaha') refreshState(); }, 60000);
   // L328 — ANG MENU AY SINASARIWA NANG KUSA. Owner (Nob 19): "nagupload ako ng
