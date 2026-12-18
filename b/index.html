@@ -325,6 +325,8 @@ let maintRows      = null;
 let utilState      = null;                  // L376 — basa ng metro ngayong araw
 let utilDraft      = {};                    // 'shift|meter' -> numero (hindi nawawala habang nagta-type)
 let utilUlit      = {};                    // l381: shift -> {ids:[], una:{id:basa}, foto:{id:b64}} — basahin ulit
+let memoList       = null;                  // L441 — memo ng May-ari
+let memoBukas      = {};
 let careTanggap    = null;                  // L373 — CARE na may parusa, hinihintay ang pagtanggap
 let careTgTala     = {};                    // komento habang nagsusulat                  // L371 — maintenance na due ngayon                  // L368 — padalang pera sa Tinago
 let schedMe        = null;                  // L359 — ang schedule ng NAKA-LOGIN lang
@@ -1654,7 +1656,8 @@ function render(){
     return;
   }
   nav.style.display='flex';
-  const careN = careBilang();   // L355
+  const careN = careBilang() + memoHindiPa().length;   // L355, L441 memo
+  if(memoList===null && session && navigator.onLine){ memoList=false; setTimeout(loadMemo,0); }
   nav.innerHTML = [['pos','🧾','Order'],['kaha','💵','Kaha'],['carry','📦','Dala'],
                    ['tala','📓','Tala'],['staff','👤','Staff'],['more','⋯','Iba pa']]
     .map(([r,i,l])=>`<button class="${route===r?'on':''}" data-nav="${r}">
@@ -1681,6 +1684,7 @@ function render(){
   else if(route==='staff'){   // L355
     html = viewStaff() + viewSched();
     if(careList===null && navigator.onLine) setTimeout(loadCare,0);
+    if(memoList===null && navigator.onLine){ memoList=false; setTimeout(loadMemo,0); }
     if((schedMe===null || (schedMe.at && Date.now()-schedMe.at>600000)) && navigator.onLine) setTimeout(loadSched,0);   // L359
   }
   else html = viewMore();
@@ -2659,7 +2663,32 @@ function viewTanggapin(){
     <button class="ghost" data-caretg="${esc(id)}" data-ok="0">✋ Hindi ko tinatanggap</button>
   </div>`; }).join('');
 }
-function viewStaff(){ return viewStaffSagot() + viewTanggapin(); }
+function viewStaff(){ return viewMemo() + viewStaffSagot() + viewTanggapin(); }
+// L441 — Owner (Dis 18): "kapag naglabas ako ng memo, dapat nakikita din ng branch
+// ito at pwede rin nilang iacknowledge." Iisang talaan ng nakabasa ang main at branch.
+function memoHindiPa(){ return (Array.isArray(memoList)?memoList:[]).filter(m=>m.must_ack && !m.nabasa); }
+async function loadMemo(){
+  if(!session) return;
+  const r = await call('memo_list', {});
+  if(r && r.ok){ memoList = Array.isArray(r.memos) ? r.memos : []; render(); }
+  else if(memoList===false) memoList = null;
+}
+function viewMemo(){
+  const L=Array.isArray(memoList)?memoList:[];
+  if(!L.length) return '';
+  const hp=memoHindiPa();
+  const isa=m=>{ const id=String(m.id), bago=m.must_ack&&!m.nabasa, bukas=bago||memoBukas[id];
+    return `<div style="border-top:1px solid var(--line); padding:6px 0;">
+      <div data-memobukas="${esc(id)}" style="cursor:pointer; font-size:13px;">${bago?'🔴':'📢'} <b>${esc(m.title||'')}</b>
+        <span class="hint">· ${esc(m.petsa||'')}${m.nabasa?' · ✓ nabasa '+esc(m.nabasa_kailan||''):''}</span></div>
+      ${bukas?`<div style="font-size:13px; white-space:pre-wrap; padding:6px 0;">${esc(m.body||'')}</div>
+        ${m.effective?`<div class="hint">Simula: ${esc(m.effective)}</div>`:''}
+        ${bago?`<button data-memoack="${esc(id)}" style="margin-top:4px;">✓ Nabasa at naiintindihan ko</button>`:''}`:''}
+    </div>`; };
+  return `<div class="card" ${hp.length?'style="border:2px solid var(--harang, #C62828);"':''}>
+    <h2 style="margin-top:0;">📢 Memo${hp.length?` — ${hp.length} hindi pa nababasa`:''}</h2>
+    ${L.map(isa).join('')}</div>`;
+}
 function viewStaffSagot(){
   const nm=(session&&session.staff_name)||'';
   const L=careLahat();
@@ -3396,6 +3425,15 @@ function bind(){
   document.querySelectorAll('[data-carenakita]').forEach(b=>b.addEventListener('click',()=>{ careMarkaNakita(b.dataset.carenakita); render(); }));
   document.querySelectorAll('[data-carenk]').forEach(b=>b.addEventListener('change',()=>{ careNk[b.dataset.carenk]=b.checked; }));
   document.querySelectorAll('[data-caretx]').forEach(b=>b.addEventListener('input',()=>{ careDraft[b.dataset.caretx]=b.value; }));
+  // L441 — memo
+  document.querySelectorAll('[data-memobukas]').forEach(b=>b.addEventListener('click',()=>{ const id=b.dataset.memobukas; memoBukas[id]=!memoBukas[id]; render(); }));
+  document.querySelectorAll('[data-memoack]').forEach(b=>b.addEventListener('click', async()=>{
+    if(!navigator.onLine){ toast('Kailangan ng signal.'); return; }
+    if(b.disabled) return; b.disabled=true;
+    const r=await call('memo_ack', {id:b.dataset.memoack});
+    if(r && r.ok){ toast('✓ Naitala na nabasa mo.', 4000); await loadMemo(); }
+    else { b.disabled=false; toast('⚠️ '+((r&&r.reason)||'Hindi naitala.'), 6000); }
+  }));
   // L373 — pagtanggap ng parusa
   document.querySelectorAll('[data-cartg]').forEach(t=>t.addEventListener('input',()=>{ careTgTala[t.dataset.cartg]=t.value; }));
   document.querySelectorAll('[data-caretg]').forEach(b=>b.addEventListener('click', async()=>{
