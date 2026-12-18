@@ -161,7 +161,7 @@ function petsaAyusinDom(root){
   }catch(e){ console.error('petsa fmt',e); }
 })();
 
-const APP_VERSION = 'v2026.12.15-L435';
+const APP_VERSION = 'v2026.12.18-L440';
 
 const LS = {
   get(k, d){ try{ const v=localStorage.getItem('blv_'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
@@ -273,6 +273,7 @@ let whoList     = LS.get('who', null);      // pangalan sa login — gumagana of
 let pendingCarries = null;                  // padalang hinihintay pang tanggapin
 let balikList      = null;                  // pangalan lang — WALANG dami (blind)
 let countList      = null;                  // bilang ng hawak: pangalan lang din
+let stkTinago=null, stkHiling=[], stkQ='', stkBago=false;   // L440 — idagdag sa listahan
 let countDraft     = {};                    // ang tinipa nilang bilang
 let countNote      = '';                    // tala ng nagbilang
 let countResult    = null;                  // pagkakaiba, ipinapakita PAGKATAPOS isumite
@@ -626,10 +627,71 @@ async function loadBalikList(){
   if(r && r.ok && Array.isArray(r.rows)) balikList=r.rows;
   else toast((r&&r.reason)||'Hindi makuha ang listahan. Kailangan ng signal.', 4500);
 }
+
+// L440 — Owner (Dis 18): "kapag wala sa listahan ng stock ni branch, hindi sya makapili - so let
+// her choose from the stocks ni tinago and iaapprove ni Gina. Kung bago ang stock, let her add pero
+// for approval ni Gina then saken. All this ... can be edited by staff, manager or owner at anytime."
+function stkAddHtml(){
+  const L={pending_mgr:'⏳ kay Manager', pending_owner:'⏳ kay Owner', approved:'✅ naidagdag', rejected:'✕ hindi pinayagan', cancelled:'binawi'};
+  const q=stkQ.trim().toLowerCase();
+  const res=(stkTinago||[]).filter(x=>q && String(x.name||'').toLowerCase().includes(q)).slice(0,12);
+  return `<div class="card">
+    <h2 style="font-size:15px">➕ Wala sa listahan?</h2>
+    <p class="hint">Hanapin sa stock ng Tinago — si Manager ang mag-aapruba. Kung wala rin sa Tinago, idagdag bilang bago
+      (Manager, tapos Owner).</p>
+    <input id="stk-q" placeholder="Hanapin, hal. Butter" value="${esc(stkQ)}">
+    <div id="stk-res">${res.map(x=>`<div class="line"><span style="flex:1; min-width:0">${esc(x.name)} <span class="hint">${esc(x.unit||'')}</span></span>
+        <button class="sm" data-stkadd="${esc(x.id)}" style="margin:0; width:auto">Idagdag</button></div>`).join('')
+      || (q?'<p class="hint">Walang ganito sa Tinago.</p>':'')}</div>
+    ${stkBago?`<div class="line" style="gap:6px"><input id="stk-nm" placeholder="Pangalan ng bagong stock" style="flex:2; margin:0">
+        <input id="stk-un" placeholder="unit (pcs, g, ml)" style="flex:1; margin:0"></div>
+        <div class="row" style="margin-top:6px"><button class="sm" id="stk-bago-go" style="width:auto">Ipadala</button>
+        <button class="ghost sm" id="stk-bago-x" style="width:auto">Huwag na</button></div>`
+      :`<button class="ghost sm" id="stk-bago" style="margin-top:6px">✏️ Wala rin sa Tinago — bago ito</button>`}
+    ${(stkHiling||[]).length?`<div class="sp"></div><div class="hint"><b>Mga hiling</b></div>
+      ${stkHiling.map(h=>`<div class="line" style="font-size:13px">
+        <span style="flex:1; min-width:0">${h.bago&&(h.status==='pending_mgr'||h.status==='pending_owner')
+            ? `<input data-stknm="${esc(h.id)}" value="${esc(h.name||'')}" style="margin:0; font-size:13px">`
+            : esc(h.name||'')} <span class="hint">${esc(h.unit||'')}${h.bago?' · bago':''} · ${esc(L[h.status]||h.status)}${h.decide_note?' — '+esc(h.decide_note):''}</span></span>
+        ${(h.status==='pending_mgr'||h.status==='pending_owner')?`<button class="ghost sm" data-stkx="${esc(h.id)}" style="margin:0; width:auto">Bawiin</button>`:''}
+      </div>`).join('')}`:''}
+  </div>`;
+}
+function bindStkAdd(){
+  const on=(id,fn)=>{ const e=document.getElementById(id); if(e) e.addEventListener('click',fn); };
+  const q=document.getElementById('stk-q');
+  if(q) q.addEventListener('input',()=>{ stkQ=q.value; const box=document.getElementById('stk-res');
+    if(box){ const t=document.createElement('div'); t.innerHTML=stkAddHtml(); const nb=t.querySelector('#stk-res');
+      box.innerHTML=nb?nb.innerHTML:''; bindStkBtns(); } });
+  bindStkBtns();
+  on('stk-bago', ()=>{ stkBago=true; render(); });
+  on('stk-bago-x', ()=>{ stkBago=false; render(); });
+  on('stk-bago-go', async()=>{
+    const nm=(document.getElementById('stk-nm')||{}).value||'', un=(document.getElementById('stk-un')||{}).value||'';
+    if(nm.trim().length<2){ toast('Isulat ang pangalan.'); return; }
+    await stkPadala({new_name:nm.trim(), new_unit:un.trim()||'pcs'});
+  });
+  document.querySelectorAll('[data-stkx]').forEach(b=>b.addEventListener('click',()=>stkPadala({id:b.dataset.stkx, cancel:true})));
+  document.querySelectorAll('[data-stknm]').forEach(inp=>inp.addEventListener('change',()=>{
+    if(inp.value.trim().length>=2) stkPadala({id:inp.dataset.stknm, new_name:inp.value.trim()}); }));
+}
+function bindStkBtns(){
+  document.querySelectorAll('[data-stkadd]').forEach(b=>b.addEventListener('click',()=>stkPadala({ingredient_id:b.dataset.stkadd})));
+}
+async function stkPadala(item){
+  if(busy) return; busy=true;
+  try{
+    const r=await call('stock_add',{item});
+    if(r && r.ok){ toast(r.reason || (item.cancel?'Binawi.':item.id?'✓ Nabago.':'✓ Naipadala kay Manager.'), 3500);
+      stkQ=''; stkBago=false; await loadCountList(); }
+    else toast((r&&r.reason)||'Hindi naipadala. Kailangan ng signal.', 4500);
+  }finally{ busy=false; render(); }
+}
 async function loadCountList(){
   const r = await call('count_list', {});
   if(r && r.ok && Array.isArray(r.rows)){ countList=r.rows;
-    countAuditIds=new Set((Array.isArray(r.audit)?r.audit:[]).map(a=>a.id)); }   // L350
+    countAuditIds=new Set((Array.isArray(r.audit)?r.audit:[]).map(a=>a.id));   // L350
+    stkTinago=Array.isArray(r.tinago)?r.tinago:[]; stkHiling=Array.isArray(r.hiling)?r.hiling:[]; }   // L440
   else toast((r&&r.reason)||'Hindi makuha ang listahan. Kailangan ng signal.', 4500);
 }
 async function loadRecv(){
@@ -1235,7 +1297,7 @@ function viewCarry(){
         <p class="hint" style="margin-top:8px">Isang beses lang ito. Pagkatapos, hindi na mababago.</p>`:''}
       <div class="sp"></div>
       <button class="ghost" id="bk-cancel">Bumalik</button>
-    </div>`;
+    </div>${(stkTinago===null && !window.__stkLoading)?(window.__stkLoading=true, loadCountList().then(()=>{ window.__stkLoading=false; render(); }), ''):''}${stkAddHtml()}`;
   }
 
   // BILANG NG HAWAK — para masabi kung iba ang totoo sa sabi ng sistema.
@@ -1283,7 +1345,7 @@ function viewCarry(){
         <button id="cnt-save">Isumite ang bilang</button>`:''}
       <div class="sp"></div>
       <button class="ghost" id="cnt-cancel">Bumalik</button>
-    </div>`;
+    </div>${stkAddHtml()}`;
   }
 
   if(carryMode && carryMode.startsWith('rcv:')){
@@ -1650,6 +1712,7 @@ let camStream = null;
 let camTask   = null;    // {id, text} habang bukas ang camera
 let camBusy   = false;
 let camGps    = null;    // {lat,lng,acc} habang kinukuha
+let camGpsP   = null;    // L440 — ang hinihintay na GPS (para hindi kumuha nang wala pa)
 
 function gpsNow(){
   return new Promise(resolve=>{
@@ -1684,7 +1747,7 @@ async function camOpen(taskId, text, purpose, kind){
   camTask={id:taskId, text:text, purpose:purpose||'task', kind:kind||null}; camGps=null;
   render();
   // Simulan agad ang GPS — matagal ito, habang nakatutok pa lang siya.
-  gpsNow().then(g=>{ camGps=g; const el=document.getElementById('cam-gps');
+  camGpsP = gpsNow().then(g=>{ camGps=g; const el=document.getElementById('cam-gps');
     if(el) el.innerHTML = g.err ? '⚠️ '+esc(g.err)
       : '📍 Nakuha ang lokasyon (±'+g.acc+'m)'; });
   try{
@@ -1729,6 +1792,12 @@ async function camShoot(){
     const h=Math.round(v.videoHeight * (w/v.videoWidth));
     const c=document.createElement('canvas'); c.width=w; c.height=h;
     const cx=c.getContext('2d'); cx.drawImage(v,0,0,w,h);
+    // L440 — Owner (Dis 18): "Bakit yung ibang pic, walang GPS?" — kumukuha bago pa dumating ang
+    // lokasyon. Ngayon: hinihintay hanggang 10 segundo (nakuha na ang larawan, hindi gagalaw).
+    if(!camGps && camGpsP){
+      const el=document.getElementById('cam-gps'); if(el) el.innerHTML='⏳ Hinihintay ang GPS…';
+      await Promise.race([camGpsP, new Promise(r=>setTimeout(r,10000))]);
+    }
     // L424 — Owner (Dis 14): "baka pinipili lang nya from album". Nakatatak SA MISMONG LITRATO
     // ang petsa, oras, pangalan, tindahan, gawain at GPS — hindi na magagamit sa ibang araw.
     try{
@@ -3061,6 +3130,7 @@ function bind(){
     countAraw=((shiftMe&&shiftMe.audit)||[]).length ? 'audit' : true;   // L350 — ang inutos lang
     carryMode='count'; countDraft={}; countNote=''; countResult=null; render();
   });
+  bindStkAdd();   // L440
   on('cnt-cancel', ()=>{ carryMode=null; countAraw=false; countDraft={}; countResult=null; render(); });
   on('cnt-done', ()=>{ carryMode=null; countAraw=false; countDraft={}; countResult=null; countList=null; render(); });
   document.querySelectorAll('[data-cnt]').forEach(inp=>inp.addEventListener('input',()=>{
