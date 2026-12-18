@@ -1717,7 +1717,8 @@ let camStream = null;
 let camTask   = null;    // {id, text} habang bukas ang camera
 let camBusy   = false;
 let camGps    = null;    // {lat,lng,acc} habang kinukuha
-let camGpsP   = null;    // L440 — ang hinihintay na GPS (para hindi kumuha nang wala pa)
+let camGpsP   = null;
+let camGpsSubok = 0;     // L441 — ilang beses nang sinubukan ang GPS sa litratong ito    // L440 — ang hinihintay na GPS (para hindi kumuha nang wala pa)
 
 function gpsNow(){
   return new Promise(resolve=>{
@@ -1745,6 +1746,18 @@ function gpsNow(){
 
 // purpose: 'task' (checklist) o 'shift' (pasok/labas). Ang 'task' ang
 // default, kaya walang nagbago sa dating tawag.
+// L441 — Owner (Dis 18): "bakit wala pa rin GPS?" Ipinapakita na ang DAHILAN, may "Subukan ulit",
+// at hindi na kukunan nang tahimik na walang GPS: kailangan munang subukan ulit; kapag wala pa
+// rin, saka lang papayagan — at nakatatak sa litrato ang dahilan.
+function camGpsKuha(){
+  camGps=null; camGpsSubok++;
+  const el0=document.getElementById('cam-gps'); if(el0) el0.innerHTML='📍 Kinukuha ang lokasyon…';
+  camGpsP = gpsNow().then(g=>{ camGps=g; const el=document.getElementById('cam-gps');
+    if(el) el.innerHTML = g.err
+      ? '⚠️ <b>Walang GPS:</b> '+esc(g.err)+'<br>Buksan ang <b>Location</b> ng telepono at payagan ang app (Settings → Site settings → Location). <button class="ghost" id="cam-gps-ulit" style="margin-top:6px">🔄 Subukan ulit ang GPS</button>'
+      : '📍 Nakuha ang lokasyon (±'+g.acc+'m)';
+    const b=document.getElementById('cam-gps-ulit'); if(b) b.addEventListener('click',()=>camGpsKuha()); });
+}
 async function camOpen(taskId, text, purpose, kind){
   if(window.__viewAs){ viewAsBawal('camera'); return; }   // L435
   if(camBusy) return;
@@ -1752,9 +1765,7 @@ async function camOpen(taskId, text, purpose, kind){
   camTask={id:taskId, text:text, purpose:purpose||'task', kind:kind||null}; camGps=null;
   render();
   // Simulan agad ang GPS — matagal ito, habang nakatutok pa lang siya.
-  camGpsP = gpsNow().then(g=>{ camGps=g; const el=document.getElementById('cam-gps');
-    if(el) el.innerHTML = g.err ? '⚠️ '+esc(g.err)
-      : '📍 Nakuha ang lokasyon (±'+g.acc+'m)'; });
+  camGpsSubok=0; camGpsKuha();
   try{
     camStream = await navigator.mediaDevices.getUserMedia(
       {video:{facingMode:{ideal:'environment'}, width:{ideal:1280}}, audio:false});
@@ -1803,6 +1814,13 @@ async function camShoot(){
       const el=document.getElementById('cam-gps'); if(el) el.innerHTML='⏳ Hinihintay ang GPS…';
       await Promise.race([camGpsP, new Promise(r=>setTimeout(r,10000))]);
     }
+    if((!camGps || camGps.lat==null) && camGpsSubok<2){
+      const el=document.getElementById('cam-gps');
+      if(el && !(camGps&&camGps.err)) el.innerHTML='⚠️ Wala pang GPS. <button class="ghost" id="cam-gps-ulit">🔄 Subukan ulit ang GPS</button>';
+      const b=document.getElementById('cam-gps-ulit'); if(b) b.onclick=()=>camGpsKuha();
+      toast('Walang GPS pa — buksan ang Location at pindutin ang 🔄 Subukan ulit, bago kunan.', 6000);
+      camBusy=false; return;
+    }
     // L424 — Owner (Dis 14): "baka pinipili lang nya from album". Nakatatak SA MISMONG LITRATO
     // ang petsa, oras, pangalan, tindahan, gawain at GPS — hindi na magagamit sa ibang araw.
     try{
@@ -1812,7 +1830,7 @@ async function camShoot(){
       const petsa=pt.month+'/'+pt.day+'/'+pt.year+' '+pt.hour+':'+pt.minute+':'+pt.second+' '+String(pt.dayPeriod||'').toUpperCase();
       // L433 — Owner (Dis 15): sa ibaba — petsa, oras, staff, tindahan, GPS; sa ilalim — ang gawain.
       const gg=camGps||{};
-      const loc=gg.lat!=null ? '📍 '+Number(gg.lat).toFixed(5)+','+Number(gg.lng).toFixed(5)+(gg.acc!=null?' ±'+gg.acc+'m':'') : '📍 walang GPS';
+      const loc=gg.lat!=null ? '📍 '+Number(gg.lat).toFixed(5)+','+Number(gg.lng).toFixed(5)+(gg.acc!=null?' ±'+gg.acc+'m':'') : '📍 walang GPS'+(gg.err?' — '+gg.err:'');
       const L1=[petsa, (session&&session.staff_name)||'', String((session&&session.store_id)||'').toUpperCase(), loc].filter(Boolean).join(' · ');
       const fs=Math.max(14, Math.round(w/38)), pad=Math.round(fs*0.4), max=w-pad*2;
       cx.font=fs+'px sans-serif';
