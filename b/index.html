@@ -161,7 +161,7 @@ function petsaAyusinDom(root){
   }catch(e){ console.error('petsa fmt',e); }
 })();
 
-const APP_VERSION = 'v2026.12.18-L440';
+const APP_VERSION = 'v2026.12.18-L441';
 
 const LS = {
   get(k, d){ try{ const v=localStorage.getItem('blv_'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
@@ -1310,8 +1310,9 @@ function viewCarry(){
         <h2>Naipadala ang bilang</h2>
         ${rows.length
           ? `<p class="hint"><b>${rows.length}</b> ang hindi tugma sa sabi ng sistema.
-               Naipadala na ito kay Owner. <b>Wala pang nababago sa stock</b> —
-               siya ang magpapasya.</p>
+               ${countResult.status==='verified'
+                 ? '<b>Verified</b> — napalitan na ang stock ng nabilang mo.'
+                 : 'Tala lang ito. <b>Walang nababago sa stock</b> — si Manager ang magve-verify pagbisita.'}</p>
              ${rows.map(r=>`<div class="line">
                <span style="flex:1; min-width:0">${esc(r.name)}
                  <br><span class="hint">sistema: ${r.sistema} ${esc(r.unit||'')}</span></span>
@@ -1330,7 +1331,7 @@ function viewCarry(){
       <p class="hint">Ilagay ang <b>totoong nabilang</b> sa bawat isa.
         <b>Hindi ipapakita kung ano ang sabi ng sistema</b> — ang totoo ang kailangan,
         hindi ang tamang sagot. Lalabas ang pagkakaiba pagkatapos isumite.
-        <br>Hindi ito nagpapalit ng stock: si Owner ang magpapasya.</p>
+        <br>Kapag staff ang nagbilang: tala lang, walang galaw sa stock. Kapag si Manager ang nagbilang dito: papalitan agad ang stock.</p>
       ${cl.length ? cl.map(x=>`<div class="line">
           <span style="flex:1; min-width:0">${x.araw_araw&&!countAraw?'📌 ':''}${esc(x.name)}<br><span class="hint">${esc(x.unit||'')}</span></span>
           <input inputmode="decimal" data-cnt="${esc(x.ingredient_id)}"
@@ -1407,7 +1408,7 @@ function viewCarry(){
     <p class="hint" style="margin-top:10px">Ang <b>nagamit</b> ay ang dumating bawas ang naibalik.
       Iyon ang ihahambing sa naibenta.
       <br>Kung sa tingin mo ay <b>mali ang laman ng sistema</b>, bilangin ang totoong hawak —
-      ipapadala ito kay Owner, at siya ang magpapasya.</p>
+      itatala ito; si Manager ang magve-verify pagbisita.</p>
   </div>`;
 }
 
@@ -3150,7 +3151,7 @@ function bind(){
     const blangko=cl2.filter(x=>countDraft[x.ingredient_id]===undefined || countDraft[x.ingredient_id]==='');
     if(blangko.length && !confirm(blangko.length+' ang walang nailagay — ituturing na ZERO.\n\n'
       +blangko.slice(0,8).map(x=>'• '+x.name).join('\n')+(blangko.length>8?'\n…':'')+'\n\nTama ba?')) return;
-    if(!confirm('Isumite ang bilang?\n\nHindi ito magpapalit ng stock — si Owner ang magpapasya.')) return;
+    if(!confirm('Isumite ang bilang?\n\nStaff: tala lang, walang galaw sa stock. Manager: papalitan agad ang stock.')) return;
     busy=true;
     const r=await call('count_put', {lines, note:countNote});
     busy=false;
