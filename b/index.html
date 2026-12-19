@@ -161,7 +161,7 @@ function petsaAyusinDom(root){
   }catch(e){ console.error('petsa fmt',e); }
 })();
 
-const APP_VERSION = 'v2026.12.18-L441';
+const APP_VERSION = 'v2026.12.19-L442';
 
 const LS = {
   get(k, d){ try{ const v=localStorage.getItem('blv_'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
@@ -1621,6 +1621,9 @@ function viewAsBar(){
   if(b) b.onclick=()=>{ window.__viewAs.tapos=true; session=null; render(); try{ window.close(); }catch(e){} };
 }
 function render(){
+  if(session && !window._gpsUna){ window._gpsUna=1; setTimeout(gpsBantayTsek,1500); }   // L442
+  else if(!session){ window._gpsUna=0; }
+  setTimeout(gpsBantayIpakita,0);
   paintBranchName();
   const app=document.getElementById('app');
   const nav=document.getElementById('nav');
@@ -1743,6 +1746,46 @@ function gpsNow(){
     setTimeout(finish, 12000);
   });
 }
+
+// L442 — Owner (Dis 19): "kapag hindi nakabukas ang GPS, paalalahanan si staff. Kapag hindi nya
+// pa rin inactivate even with your instructions, let me know." Sinusuri tuwing 5 minuto habang
+// naka-login. Kapag 3 beses nang walang GPS at lampas 15 minuto mula sa unang paalala,
+// minsang iuulat kay Owner (isang beses kada araw, sa server binabantayan).
+let gpsBantay = (()=>{ try{ const g=JSON.parse(localStorage.getItem('blv_gps_bantay')||'null');
+  if(g && g.araw===new Date().toDateString()) return g; }catch(e){} return {araw:new Date().toDateString(), una:null, ilang:0, naiulat:false, err:null}; })();
+function gpsBantayTabi(){ try{ localStorage.setItem('blv_gps_bantay', JSON.stringify(gpsBantay)); }catch(e){} }
+function gpsBantayIpakita(){
+  let el=document.getElementById('gps-bantay');
+  if(!gpsBantay.err || !session){ if(el) el.remove(); return; }
+  if(!el){ el=document.createElement('div'); el.id='gps-bantay';
+    el.style.cssText='position:fixed;top:0;left:0;right:0;z-index:9999;background:#C62828;color:#fff;padding:10px 12px;font-size:13px;line-height:1.35;box-shadow:0 2px 6px rgba(0,0,0,.3)';
+    document.body.appendChild(el); }
+  el.innerHTML='📍 <b>NAKA-OFF ANG GPS / LOCATION</b> — '+esc(gpsBantay.err)+
+    '<br>1) Hilahin pababa ang itaas ng screen at i-on ang <b>Location</b>. 2) Sa Chrome: ⋮ → Settings → Site settings → Location → <b>Allow</b> para sa app na ito.'+
+    (gpsBantay.ilang>=2?'<br><b>Malalaman ito ng Owner kapag hindi pa rin naayos.</b>':'')+
+    ' <button id="gps-bantay-ulit" style="margin-top:6px;background:#fff;color:#C62828;border:0;border-radius:6px;padding:6px 10px;font-weight:700">🔄 Naayos ko na — subukan ulit</button>';
+  const b=document.getElementById('gps-bantay-ulit'); if(b) b.onclick=()=>gpsBantayTsek();
+}
+let gpsBantayAbala=false;
+async function gpsBantayTsek(){
+  if(!session || gpsBantayAbala) return;
+  if(gpsBantay.araw!==new Date().toDateString()) gpsBantay={araw:new Date().toDateString(), una:null, ilang:0, naiulat:false, err:null};
+  gpsBantayAbala=true;
+  const g=await gpsNow(); gpsBantayAbala=false;
+  if(g && g.err){
+    gpsBantay.err=g.err; gpsBantay.ilang++; if(!gpsBantay.una) gpsBantay.una=Date.now();
+    const minuto=Math.round((Date.now()-gpsBantay.una)/60000);
+    if(!gpsBantay.naiulat && gpsBantay.ilang>=3 && minuto>=15 && navigator.onLine){
+      const r=await call('gps_ulat',{err:g.err, ilang:gpsBantay.ilang, minuto});
+      if(r && r.ok) gpsBantay.naiulat=true;
+    }
+  } else {
+    gpsBantay.err=null; gpsBantay.ilang=0; gpsBantay.una=null;
+  }
+  gpsBantayTabi(); gpsBantayIpakita();
+}
+setInterval(()=>{ if(session) gpsBantayTsek(); }, 5*60000);
+setTimeout(()=>{ if(session) gpsBantayTsek(); }, 4000);
 
 // purpose: 'task' (checklist) o 'shift' (pasok/labas). Ang 'task' ang
 // default, kaya walang nagbago sa dating tawag.
