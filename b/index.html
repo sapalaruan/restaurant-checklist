@@ -161,7 +161,7 @@ function petsaAyusinDom(root){
   }catch(e){ console.error('petsa fmt',e); }
 })();
 
-const APP_VERSION = 'v2026.12.19-L442';
+const APP_VERSION = 'v2026.12.20-L453';
 
 const LS = {
   get(k, d){ try{ const v=localStorage.getItem('blv_'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
@@ -490,6 +490,7 @@ async function syncQueue(silent){
     else if(item.kind==='taskphoto') res = await call('task_set', item.payload, {timeout:60000});
     else if(item.kind==='maintphoto') res = await call('maint_step', item.payload, {timeout:60000});   // L371
     else if(item.kind==='equip') res = await call('equip_add', item.payload, {timeout:90000});   // L387
+    else if(item.kind==='reject') res = await call('reject_put', item.payload, {timeout:60000});   // L449
     else continue;
     const okOne = res && (res.ok===true) &&
       (!res.results || res.results.every(r=>r && r.ok!==false));
@@ -523,7 +524,9 @@ window.addEventListener('online', ()=>syncQueue(true));
 async function refreshState(){
   if(!session) return;
   const r = await call('state', {});
-  if(r && r.ok){ dayState = r; updateBar(); if(route==='kaha'||route==='pos') render(); }
+  if(r && r.ok){ const dati=!!(dayState&&dayState.cash&&dayState.cash.counted);
+    dayState = r; if(!dati && r.cash && r.cash.counted) kahaSuri=null;   // L444 — kapag kabibilang lang, kunin ang suri
+    updateBar(); if(route==='kaha'||route==='pos') render(); }
 }
 // KUSANG PAG-UPDATE. Ang bawat tab ay may sariling kailangan; ito ang kumukuha
 // nito tuwing lumilipat ka, tuwing bumabalik ka sa app, at tuwing sandali
@@ -990,7 +993,10 @@ function viewKaha(){
                <br>Kasama na ang GCash (${peso(cash.gcash_total||0)}) at card (${peso(cash.card_total||0)}). Tapos na ang gabing ito.</div>`
           : `<div class="note ok">✓ Naitala na ang bilang. Hindi na ito mababago —
                hinihintay ang verify ng Owner o Manager.</div>`)
-      : `<p class="hint">Ito ang bilang sa dulo ng gabi. Bilangin ang LAHAT ng
+      : (cash.opening_float==null
+          ? `<div class="note bad">🔒 Itala muna ang <b>PANIMULANG CASH</b> sa itaas. Ang bilang sa <b>umaga</b> ay panimula —
+               ang Actual Closing ay bilang sa <b>dulo ng gabi</b> lamang. Kailangan ito bago mag-TIME OUT.</div>`   // L443
+          : `<p class="hint">Ito ang bilang sa dulo ng gabi. Bilangin ang LAHAT ng
            perang nasa kaha, kasama ang <b>panimulang cash</b> sa pagbukas.
            <b>Hindi ipapakita kung magkano ang inaasahan</b> — ang totoong nabilang
            ang kailangan, hindi ang tamang sagot.
@@ -1000,7 +1006,7 @@ function viewKaha(){
          <label>ACTUAL CLOSING — ilang piraso kada denominasyon</label>
          ${khDenomGrid()}
          <div class="sp"></div>
-         <button id="kh-count-go">Isumite ang bilang</button>`}
+         <button id="kh-count-go">Isumite ang bilang</button>`)}
   </div>
   ${((st.verified_days||[]).length)?`<div class="card">
     <h2>Mga gabing tapos na</h2>
@@ -1009,8 +1015,55 @@ function viewKaha(){
       <br><span class="hint">GCash ${peso(v.gcash||0)} · Card ${peso(v.card||0)}${v.ni?' · ni '+esc(v.ni):''}</span></span>
       <span class="pill ok">✓</span></div>`).join('')}
   </div>`:''}
+  ${viewKahaSuri()}
   ${viewRemit()}
   ${viewCashItems()}`;
+}
+
+// L443/L444 — Owner (Dis 19): "kapag may mali ang staff sa kaha, dapat sabihin mo sa kanya agad after nya
+// magclosing count at hanapin nya san sya nagkamali. Dapat ito ay pwede nyang iedit (pero makikita na ni
+// Gina ang inedit nya)" at "dapat pwedeng iedit ang mga benta ... staff meal ay 100% discount".
+let kahaSuri=null, kahaSuriAbala=false;
+async function loadKahaSuri(){
+  if(kahaSuriAbala) return; kahaSuriAbala=true;
+  const r=await call('kaha_suri',{}); kahaSuriAbala=false;
+  if(r && r.ok){ kahaSuri=Array.isArray(r.rows)?r.rows:[]; if(route==='kaha') render(); }
+  else if(r && !r.offline && kahaSuri===null) kahaSuri=[];
+}
+function viewKahaSuri(){
+  const cash=(dayState&&dayState.cash)||{};
+  if(!cash.counted) return '';
+  if(kahaSuri===null){ if(navigator.onLine) setTimeout(loadKahaSuri,0); return ''; }
+  const n=v=>Number(v)||0;
+  return kahaSuri.filter(x=>x.ayos_pa || Math.abs(n(x.k&&x.k.pagkakaiba))>=1 || (x.inayos||[]).length).map(x=>{
+    const k=x.k||{}, diff=n(k.pagkakaiba), bal=Math.abs(diff)<1;
+    const L=(l,v,b)=>`<div class="line"${b?' style="font-weight:700;border-top:1px solid #ccc"':''}><span>${l}</span><b>${peso(v)}</b></div>`;
+    const gastos=(x.gastos||[]).filter(g=>g.kind==='expense');
+    return `<div class="card" style="border:2px solid ${bal?'#2E7D32':'#C62828'}">
+      <h2>${bal?'✅ Tugma ang kaha':'⚠️ May mali sa kaha'} · ${esc(String(x.gabi))}</h2>
+      ${bal?'':`<p class="hint"><b>${diff<0?'KULANG':'SOBRA'} ${peso(Math.abs(diff))}.</b> Hanapin kung saan ka nagkamali —
+        tingnan ang bilang, ang mga gastos, at ang mga benta (hal. staff meal na hindi naka-100% discount).
+        Makikita ni Gina ang lahat ng aayusin mo.${x.care?` May CARE na (${esc(x.care)}) — ipaliwanag sa STAFF.`:''}</p>`}
+      ${L('Natira kagabi (panimula)', k.natira_kagabi, true)}${L('+ Cash na benta', k.benta)}${L('+ Dagdag na cash', k.dumating)}${L('− Gastos', -n(k.gastos))}
+      ${L('= Dapat nasa kaha', k.dapat, true)}${L('Binilang mo', k.binilang)}
+      <div class="line" style="font-weight:700;color:${bal?'#2E7D32':'#C62828'}"><span>${bal?'Pagkakaiba':(diff<0?'KULANG':'SOBRA')}</span><b>${peso(Math.abs(diff))}</b></div>
+      ${x.ayos_pa?`<div class="sp"></div>
+        <label>✏️ Ayusin ang bilang (kung mali ang pagbilang mo)</label>
+        <input type="number" inputmode="decimal" data-ksbil="${esc(x.day_id)}" placeholder="${esc(String(k.binilang??''))}">
+        ${gastos.length?`<label>Mga gastos</label>${gastos.map(g=>`<div class="line" style="gap:6px;align-items:center">
+          <span style="flex:1">${esc(g.description||'?')}${g.status==='tinanggal'?' <i>(inalis)</i>':''}</span>
+          ${g.status==='tinanggal'?'':`<input type="number" inputmode="decimal" data-ksgh="${esc(g.id)}" value="${n(g.amount)}" style="width:90px">
+          <label style="font-size:12px"><input type="checkbox" data-ksga="${esc(g.id)}"> alisin</label>`}</div>`).join('')}`:''}
+        ${(x.orders||[]).length?`<label>Mga benta — markahan ang <b>staff meal</b> (100% discount)</label>${(x.orders||[]).map(o=>`<div class="line" style="gap:6px;align-items:flex-start">
+          <span style="flex:1;font-size:12px">${esc(o.order_no||'')} · ${esc(o.oras||'')} · ${esc(o.payment_type||'')}<br><span class="hint">${esc(o.items||'')}</span></span>
+          <b style="font-size:12px">${peso(o.total)}</b>
+          ${o.discount_type==='staff'&&n(o.total)===0?'<span class="pill ok">staff meal</span>':`<label style="font-size:12px"><input type="checkbox" data-ksom="${esc(o.id)}"> staff meal</label>`}</div>`).join('')}`:''}
+        <label>Saan ka nagkamali? (kailangan)</label>
+        <input type="text" data-ksbakit="${esc(x.day_id)}" placeholder="hal. staff meal ko, hindi ko na-discount">
+        <div class="sp"></div><button data-kssave="${esc(x.day_id)}">💾 I-save ang ayos — makikita ni Gina</button>`
+      :`<p class="hint">Nasuri na ni ${esc(x.mgr_checked_by||'Manager')} — sa kanya na idaan ang ayos.</p>`}
+      ${(x.inayos||[]).length?`<div class="sp"></div><div class="hint"><b>Mga inayos:</b><br>${(x.inayos||[]).map(e=>esc(e.at)+' · '+esc(e.by||'')+' · '+esc(e.field)+' — “'+esc(e.reason||'')+'”').join('<br>')}</div>`:''}
+    </div>`; }).join('');
 }
 
 // L368 — Owner (Dis 5): "kapag may dinalang pera from boulevard or from other
@@ -1903,6 +1956,10 @@ async function camShoot(){
       camBusy=false;
       return;
     }
+    if(layon==='reject'){   // L449 — litrato ng reject (kailangan)
+      rejB.photo=b64; rejB.lat=lugar.lat; rejB.lng=lugar.lng;
+      toast('📷 Kuha na.', 2500); render(); camBusy=false; return;
+    }
     if(layon==='equip'){   // L387 — litrato ng equipment
       if(!eqB.d) eqB.d=eqBDraft();
       eqB.d.photos.push(b64);
@@ -2118,7 +2175,7 @@ function viewTala(){
   const tabs=[['log','📓','Logbook'],['open','🌅','Opening'],
               ['close','🌙','Closing'],['dala','🎒','Dalahin'],['maint','🔧',mN?'Maint ('+mN+')':'Maint']]
              .concat(mayUtil?[['util','⚡',uN?'Util ('+uN+')':'Util']]:[])
-             .concat([['equip','🛠️','Equipment']]);   // L387
+             .concat([['equip','🛠️','Equipment'],['reject','🗑','Reject']]);   // L387, L449
   if(utilState===null && navigator.onLine && session) setTimeout(loadUtil,0);
   const head=`<div class="card" style="padding:8px">
     <div class="grid" style="grid-template-columns:repeat(${tabs.length>5?3:5},1fr);gap:6px">
@@ -2132,12 +2189,67 @@ function viewTala(){
   if(talaTab==='maint') return head + viewMaint();
   if(talaTab==='util')  return head + viewUtil();
   if(talaTab==='equip') return head + viewEquipB();   // L387
+  if(talaTab==='reject') return head + viewRejectB();   // L449
   return head + viewLogbook();
 }
 // ===== L387 — EQUIPMENT ng branch. Owner (Dis 11): "sa branch app, dapat may equipment din
 // tulad ng sa main app." Area muna, litrato muna (kailangan), + Susunod, kahit walang signal.
 // Si Owner ang mag-aapruba sa main app (presyo, sticker, serial).
 let eqB={data:null, area:LS.get('eqb_area',null), d:null, idag:0};
+// ===== L449 — REJECT NA STOCK. Owner (Dis 20): "maglagay ng reject then required picture then for approval manager then to me."
+// Mababawas lang sa stock ng branch kapag inaprubahan ng Owner.
+let rejB={q:'',ing:'',qty:'',reason:'',photo:null,lat:null,lng:null,mine:null};
+async function loadRejMine(){ const r=await call('reject_mine',{}); rejB.mine=(r&&r.ok)?(r.rows||[]):[]; if(route==='tala'&&talaTab==='reject') render(); }
+function viewRejectB(){
+  if(countList===null||countList===undefined){ if(navigator.onLine) setTimeout(loadCountList,0); }
+  if(rejB.mine===null && navigator.onLine) setTimeout(loadRejMine,0);
+  const L=Array.isArray(countList)?countList:[];
+  const pili=L.find(x=>x.ingredient_id===rejB.ing);
+  const q=rejB.q.trim().toLowerCase();
+  const tugma=(!pili&&q)?L.filter(x=>String(x.name||'').toLowerCase().includes(q)).slice(0,8):[];
+  const nakapila=queue.filter(x=>x.kind==='reject').length;
+  const ST={para_mgr:'⏳ kay Manager',para_owner:'⏳ kay Owner',approved:'✓ aprubado',rejected:'✕ tinanggihan'};
+  return `<div class="card">
+    <b>🗑 Maglagay ng reject</b>
+    <p class="hint">Litrato ay kailangan. Susuriin ni Manager, tapos ng Owner. Mababawas lang sa stock kapag inaprubahan ng Owner.</p>
+    ${nakapila?`<p class="hint">📤 ${nakapila} nakapila — ipapadala pagbalik ng signal.</p>`:''}
+    ${pili?`<div class="row"><b>${esc(pili.name)}</b> <button class="ghost" id="rjb-palit">Palitan</button></div>`
+      :`<input id="rjb-q" placeholder="Hanapin ang stock…" value="${esc(rejB.q)}">
+        ${tugma.map(x=>`<div data-rjbing="${esc(x.ingredient_id)}" style="padding:6px;border-bottom:1px dotted #ccc">${esc(x.name)} <span class="hint">${esc(x.unit||'')}</span></div>`).join('')}`}
+    <label>Dami${pili?' ('+esc(pili.unit||'')+')':''}</label>
+    <input id="rjb-qty" type="number" inputmode="decimal" step="any" min="0" value="${esc(rejB.qty)}">
+    <label>Bakit reject?</label>
+    <input id="rjb-why" placeholder="hal. bulok pagdating, nabasag" value="${esc(rejB.reason)}">
+    <div class="row"><button class="${rejB.photo?'ghost':''}" id="rjb-cam">${rejB.photo?'✓ May litrato — kunan ulit':'📷 Kunan ng litrato'}</button></div>
+    <button id="rjb-go" style="margin-top:6px">I-submit</button>
+  </div>
+  ${(rejB.mine||[]).length?`<div class="card"><b>Huling 14 araw</b>${rejB.mine.map(r=>`<div style="font-size:12px;border-top:1px dashed #ccc;padding:4px 0">
+     <b>${esc(r.item)}</b> ${esc(String(r.qty))} ${esc(r.unit||'')} · ${esc(ST[r.status]||r.status)}
+     <div class="hint">${esc(r.kailan)} · ${esc(r.by||'')} · “${esc(r.reason||'')}”${r.mgr_note?' · Manager: '+esc(r.mgr_note):''}${r.owner_note?' · Owner: '+esc(r.owner_note):''}</div></div>`).join('')}</div>`:''}`;
+}
+function bindRejectB(){
+  if(!(route==='tala' && talaTab==='reject')) return;
+  const $=id=>document.getElementById(id);
+  const on=(id,fn)=>{ const e=$(id); if(e) e.addEventListener('click',fn); };
+  const qi=$('rjb-q'); if(qi) qi.addEventListener('input',()=>{ rejB.q=qi.value; render(); const x=$('rjb-q'); if(x){ x.focus(); x.setSelectionRange(x.value.length,x.value.length);} });
+  document.querySelectorAll('[data-rjbing]').forEach(el=>el.addEventListener('click',()=>{ rejB.ing=el.dataset.rjbing; rejB.q=''; render(); }));
+  on('rjb-palit',()=>{ rejB.ing=''; render(); });
+  const qt=$('rjb-qty'); if(qt) qt.addEventListener('input',()=>{ rejB.qty=qt.value; });
+  const wy=$('rjb-why'); if(wy) wy.addEventListener('input',()=>{ rejB.reason=wy.value; });
+  on('rjb-cam',()=>{ const L=Array.isArray(countList)?countList:[]; const p=L.find(x=>x.ingredient_id===rejB.ing);
+    camOpen('reject','Reject: '+(p?p.name:'')+' — kita ang dami at ang sira','reject'); });
+  on('rjb-go', async ()=>{
+    const qty=Number(rejB.qty);
+    if(!rejB.ing){ toast('Piliin ang stock.'); return; }
+    if(!(qty>0)){ toast('Ilagay ang dami.'); return; }
+    if(rejB.reason.trim().length<3){ toast('Isulat kung bakit reject.'); return; }
+    if(!rejB.photo){ toast('Kunan muna ng litrato.'); return; }
+    const cid='rjb_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8);
+    enqueue('reject',{client_id:cid, ingredient_id:rejB.ing, qty:qty, reason:rejB.reason.trim(), photo_b64:rejB.photo, lat:rejB.lat, lng:rejB.lng});
+    rejB={q:'',ing:'',qty:'',reason:'',photo:null,lat:null,lng:null,mine:rejB.mine}; render();
+    if(navigator.onLine){ await syncQueue(true); rejB.mine=null; await loadRejMine(); toast('✓ Naipadala kay Manager.', 4000); }
+  });
+}
 function eqBDraft(){ return {name:'',qty:1,sticker:'',may_serial:false,serial:'',price:'',kopya:1,photos:[]}; }
 async function loadEquipB(){
   const r=await call('equip_list',{});
@@ -2724,7 +2836,50 @@ function viewTanggapin(){
     <button class="ghost" data-caretg="${esc(id)}" data-ok="0">✋ Hindi ko tinatanggap</button>
   </div>`; }).join('');
 }
-function viewStaff(){ return viewMemo() + viewStaffSagot() + viewTanggapin(); }
+function viewStaff(){ return viewMemo() + viewIncMine() + viewStaffSagot() + viewTanggapin(); }
+// L453 — Owner: "dapat may choice din si Queenie na hindi kunin kung meron syang alam na hindi nya nameet sa requirements"
+function bindIncTanggi(){
+  if(route!=='staff') return;
+  document.querySelectorAll('[data-inctanggi]').forEach(b=>b.addEventListener('click',()=>{ incTanggi=b.dataset.inctanggi; render(); }));
+  const x=document.getElementById('inct-x'); if(x) x.addEventListener('click',()=>{ incTanggi=null; render(); });
+  const go=document.getElementById('inct-go');
+  if(go) go.addEventListener('click',async()=>{
+    const why=((document.getElementById('inct-why')||{}).value||'').trim();
+    if(why.length<3){ toast('Isulat kung aling requirement ang hindi mo naabot.'); return; }
+    if(!navigator.onLine){ toast('Kailangan ng signal.'); return; }
+    go.disabled=true;
+    const r=await call('incentive_decline',{id:go.dataset.inctgo, reason:why});
+    if(r&&r.ok){ toast('✓ Naitala — '+(r.ginawa||'hindi mo kinuha')+'.', 5000); incTanggi=null; incMine=null; await loadIncMine(); }
+    else { toast((r&&r.reason)||'Hindi naitala.', 5000); go.disabled=false; }
+  });
+}
+// L452 — Owner: "Incentives should also be seen in the app and their summary."
+let incMine=null, incTanggi=null;   // L453: id ng insentibong hindi kukunin
+async function loadIncMine(){ if(!session) return; const r=await call('incentive_mine',{}); incMine=(r&&r.ok)?r:{rows:[],buod:[]}; if(route==='staff') render(); }
+function viewIncMine(){
+  if(incMine===null){ if(navigator.onLine) setTimeout(loadIncMine,0); return ''; }
+  const R=incMine.rows||[], B=incMine.buod||[], P=(incMine.programa||[])[0];
+  if(!R.length && !P) return '';
+  const md=d=>{ const m=String(d||'').match(/^(\d{4})-(\d{2})-(\d{2})/); return m?m[2]+'/'+m[3]+'/'+m[1]:String(d||''); };
+  const ST={para_mgr:'✓ naibigay · hintay kay Manager',approved:'✓ naibigay · aprubado',rejected:'✕ ibinawas',hindi_kwalipikado:'✕ hindi kwalipikado',tinanggihan_ng_staff:'✋ hindi ko kinuha'};
+  return `<div class="card">
+    <h2 style="margin-top:0;">🎁 Insentibo ko</h2>
+    ${P?`<p class="hint">${(P.tiers||[]).slice().sort((a,b)=>a.min-b.min).map(t=>'Benta ₱'+Number(t.min).toLocaleString('en-PH')+'+ → +₱'+t.amount).join(' · ')}
+      — kung walang CARE ${P.care_rule==='araw'?'sa huling '+P.care_days+' araw':'mula Lunes ng nakaraang linggo'}. Makukuha sa kaha kinabukasan.</p>`:''}
+    ${B.map(b=>`<div class="row" style="justify-content:space-between;font-size:13px;border-top:1px solid #ddd;padding:4px 0">
+      <span><b>${esc(b.buwan)}</b> · ${b.kwalipikado} beses kwalipikado${b.hindi_kwalipikado?' · '+b.hindi_kwalipikado+' hindi':''}${b.tinanggihan?' · '+b.tinanggihan+' ibinawas':''}</span>
+      <b>${peso(b.netong_natanggap)}</b></div>`).join('')}
+    ${R.slice(0,15).map(r=>`<div style="font-size:12px;border-top:1px dashed #ddd;padding:4px 0">
+      ${esc(md(r.petsa))} · benta ${peso(r.benta)} → <b>${r.kwalipikado?'+'+peso(r.halaga):'—'}</b> · ${esc(ST[r.status]||r.status)}
+      ${(r.care||[]).length?`<div class="hint">May CARE: ${(r.care||[]).map(c=>esc(c.ref)).join(', ')}</div>`:''}
+      ${r.tala?`<div class="hint">${esc(r.ni||'')}: ${esc(r.tala)}</div>`:''}
+      ${(r.status==='para_mgr'||r.status==='approved')?(incTanggi===r.id
+        ?`<div style="margin-top:4px"><input id="inct-why" placeholder="Aling requirement ang hindi mo naabot?" style="font-size:12px">
+           <div class="row"><button id="inct-go" data-inctgo="${esc(r.id)}">✋ Hindi ko kukunin</button><button class="ghost" id="inct-x">Huwag na</button></div>
+           <div class="hint">Kapag nakuha mo na sa kaha, ibabalik mo ito kinabukasan.</div></div>`
+        :`<button class="ghost" data-inctanggi="${esc(r.id)}" style="margin-top:3px;font-size:11px;padding:3px 8px">✋ Hindi ko kukunin</button>`):''}</div>`).join('')}
+  </div>`;
+}
 // L441 — Owner (Dis 18): "kapag naglabas ako ng memo, dapat nakikita din ng branch
 // ito at pwede rin nilang iacknowledge." Iisang talaan ng nakabasa ang main at branch.
 function memoHindiPa(){ return (Array.isArray(memoList)?memoList:[]).filter(m=>m.must_ack && !m.nabasa); }
@@ -3089,6 +3244,25 @@ function bind(){
     el.addEventListener('input', khDenomPaint);
   });
   khDenomPaint();
+  // L444 — ayos ng kaha pagkatapos ng closing
+  document.querySelectorAll('[data-kssave]').forEach(b=>b.addEventListener('click', async()=>{
+    const day=b.dataset.kssave, ayos=[];
+    const bil=document.querySelector(`[data-ksbil="${CSS.escape(day)}"]`); if(bil && bil.value.trim()!=='') ayos.push({field:'bilang', value:Number(bil.value)});
+    document.querySelectorAll('[data-ksga]').forEach(c=>{ if(c.checked) ayos.push({field:'gastos_alisin', target:c.dataset.ksga}); });
+    document.querySelectorAll('[data-ksgh]').forEach(i=>{ const g=(kahaSuri||[]).flatMap(x=>x.gastos||[]).find(z=>z.id===i.dataset.ksgh);
+      const al=document.querySelector(`[data-ksga="${CSS.escape(i.dataset.ksgh)}"]`);
+      if(g && !(al&&al.checked) && i.value.trim()!=='' && Number(i.value)!==Number(g.amount)) ayos.push({field:'gastos_halaga', target:g.id, value:Number(i.value)}); });
+    document.querySelectorAll('[data-ksom]').forEach(c=>{ if(c.checked) ayos.push({field:'order_staff_meal', target:c.dataset.ksom}); });
+    const bakit=((document.querySelector(`[data-ksbakit="${CSS.escape(day)}"]`)||{}).value||'').trim();
+    if(!ayos.length){ toast('Walang binago.'); return; }
+    if(bakit.length<5){ toast('Isulat kung saan ka nagkamali.', 5000); return; }
+    if(!navigator.onLine){ toast('Kailangan ng signal.'); return; }
+    if(b.disabled) return; b.disabled=true;
+    const r=await call('kaha_ayos',{day_id:day, ayos, reason:bakit});
+    b.disabled=false;
+    if(r && r.ok){ toast('✓ Naayos ('+r.binago+'). Pagkakaiba ngayon: '+peso(Math.abs(Number(r.pagkakaiba)||0))+' — susuriin ni Gina.', 6000); kahaSuri=null; await refreshState(); loadKahaSuri(); }
+    else toast('⚠️ '+((r&&r.reason)||'Hindi na-save.'), 6000);
+  }));
   on('kh-count-go', async()=>{
     const hati=khDenomBreakdown();
     const c=khDenomSum();
@@ -3327,6 +3501,8 @@ function bind(){
     talaTab=b.dataset.talatab; logOpen=false; render(); refreshFor('tala', true);
   }));
   on('ck-retry', ()=>{ loadTasks(); loadPack(); });
+  bindRejectB();   // L449
+  bindIncTanggi();   // L453
   // --- L387 EQUIPMENT ---
   if(route==='tala' && talaTab==='equip'){
     const $=id=>document.getElementById(id);
