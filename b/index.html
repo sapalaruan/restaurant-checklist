@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <meta name="theme-color" content="#1b3a2f">
 <title>Palaruan Branch</title>
-<!-- APP_VERSION_MARK: v2026.12.15-L433 -->
+<!-- APP_VERSION_MARK: v2026.12.21-L464 -->
 <!--
   PALARUAN BRANCH APP — isang file, lahat ng branch.
 
@@ -161,7 +161,7 @@ function petsaAyusinDom(root){
   }catch(e){ console.error('petsa fmt',e); }
 })();
 
-const APP_VERSION = 'v2026.12.20-L453';
+const APP_VERSION = 'v2026.12.21-L464';
 
 const LS = {
   get(k, d){ try{ const v=localStorage.getItem('blv_'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
@@ -1807,23 +1807,47 @@ function gpsNow(){
 let gpsBantay = (()=>{ try{ const g=JSON.parse(localStorage.getItem('blv_gps_bantay')||'null');
   if(g && g.araw===new Date().toDateString()) return g; }catch(e){} return {araw:new Date().toDateString(), una:null, ilang:0, naiulat:false, err:null}; })();
 function gpsBantayTabi(){ try{ localStorage.setItem('blv_gps_bantay', JSON.stringify(gpsBantay)); }catch(e){} }
+// L464 — Owner: "kapag kiniclick ni queenie ang naayos ko na, ayaw umalis nun red window. Nakaon naman location at gps
+// at naka precise location ang chrome". Ang tala ng server: "Hindi pinayagan ang Location" (code 1) — ibig sabihin
+// naka-ON ang GPS ng telepono pero NAKA-BLOCK ang site na ito sa Chrome. Hindi iyon naaayos ng pag-on ng Location;
+// kailangang payagan ang MISMONG app sa Chrome. Kaya ngayon: tinitingnan ang estado ng pahintulot at ipinapakita ang
+// eksaktong gagawin, at may "⏳ Sinusuri…" habang sinusubukan.
+let gpsPahintulot=null;   // 'granted' | 'denied' | 'prompt' | null
+async function gpsPahintulotKuha(){
+  try{ if(navigator.permissions && navigator.permissions.query){
+    const st=await navigator.permissions.query({name:'geolocation'}); gpsPahintulot=st.state;
+    st.onchange=()=>{ gpsPahintulot=st.state; if(st.state!=='denied') gpsBantayTsek(); else gpsBantayIpakita(); };
+  } }catch(e){ gpsPahintulot=null; }
+  return gpsPahintulot;
+}
+function gpsHakbang(){
+  const naka=window.matchMedia && window.matchMedia('(display-mode: standalone)').matches;
+  if(gpsPahintulot==='denied' || /pinayagan/i.test(gpsBantay.err||'')){
+    return naka
+      ? '<b>NAKA-BLOCK ang Location para sa APP na ito</b> (hindi ang GPS ng telepono). 1) Pindutin nang matagal ang icon ng app sa home screen → <b>App info</b> (ⓘ) → <b>Permissions</b> → <b>Location</b> → <b>Allow only while using the app</b> + <b>Use precise location</b>. 2) Buksan ulit ang app.'
+      : '<b>NAKA-BLOCK ang Location para sa site na ito sa Chrome</b> (hindi ang GPS ng telepono). 1) Sa address bar, pindutin ang <b>🔒 / ⚙️</b> sa kaliwa ng address. 2) <b>Permissions</b> → <b>Location</b> → <b>Allow</b> (o <b>Reset permission</b>). 3) Pindutin ang button sa ibaba at piliin ang <b>Allow</b> kapag nagtanong.';
+  }
+  return '1) Hilahin pababa ang itaas ng screen at i-on ang <b>Location</b>. 2) Lumabas sa may bubong/bintana para makakuha ng signal ang GPS. 3) Pindutin ang button sa ibaba.';
+}
 function gpsBantayIpakita(){
   let el=document.getElementById('gps-bantay');
   if(!gpsBantay.err || !session){ if(el) el.remove(); return; }
   if(!el){ el=document.createElement('div'); el.id='gps-bantay';
     el.style.cssText='position:fixed;top:0;left:0;right:0;z-index:9999;background:#C62828;color:#fff;padding:10px 12px;font-size:13px;line-height:1.35;box-shadow:0 2px 6px rgba(0,0,0,.3)';
     document.body.appendChild(el); }
-  el.innerHTML='📍 <b>NAKA-OFF ANG GPS / LOCATION</b> — '+esc(gpsBantay.err)+
-    '<br>1) Hilahin pababa ang itaas ng screen at i-on ang <b>Location</b>. 2) Sa Chrome: ⋮ → Settings → Site settings → Location → <b>Allow</b> para sa app na ito.'+
+  el.innerHTML='📍 <b>WALANG LOKASYON ANG APP</b> — '+esc(gpsBantay.err)+
+    '<br>'+gpsHakbang()+
     (gpsBantay.ilang>=2?'<br><b>Malalaman ito ng Owner kapag hindi pa rin naayos.</b>':'')+
-    ' <button id="gps-bantay-ulit" style="margin-top:6px;background:#fff;color:#C62828;border:0;border-radius:6px;padding:6px 10px;font-weight:700">🔄 Naayos ko na — subukan ulit</button>';
+    '<br><button id="gps-bantay-ulit" style="margin-top:6px;background:#fff;color:#C62828;border:0;border-radius:6px;padding:6px 10px;font-weight:700"'+(gpsBantayAbala?' disabled':'')+'>'+
+    (gpsBantayAbala?'⏳ Sinusuri ang lokasyon… (hanggang 12 segundo)':'🔄 Naayos ko na — subukan ulit')+'</button>';
   const b=document.getElementById('gps-bantay-ulit'); if(b) b.onclick=()=>gpsBantayTsek();
 }
 let gpsBantayAbala=false;
 async function gpsBantayTsek(){
   if(!session || gpsBantayAbala) return;
   if(gpsBantay.araw!==new Date().toDateString()) gpsBantay={araw:new Date().toDateString(), una:null, ilang:0, naiulat:false, err:null};
-  gpsBantayAbala=true;
+  gpsBantayAbala=true; gpsBantayIpakita();   // L464 — nakikita niyang may nangyayari
+  await gpsPahintulotKuha();
   const g=await gpsNow(); gpsBantayAbala=false;
   if(g && g.err){
     gpsBantay.err=g.err; gpsBantay.ilang++; if(!gpsBantay.una) gpsBantay.una=Date.now();
