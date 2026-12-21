@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <meta name="theme-color" content="#1b3a2f">
 <title>Palaruan Branch</title>
-<!-- APP_VERSION_MARK: v2026.12.21-L464 -->
+<!-- APP_VERSION_MARK: v2026.12.21-L465 -->
 <!--
   PALARUAN BRANCH APP — isang file, lahat ng branch.
 
@@ -161,7 +161,7 @@ function petsaAyusinDom(root){
   }catch(e){ console.error('petsa fmt',e); }
 })();
 
-const APP_VERSION = 'v2026.12.21-L464';
+const APP_VERSION = 'v2026.12.21-L465';
 
 const LS = {
   get(k, d){ try{ const v=localStorage.getItem('blv_'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
@@ -2346,8 +2346,11 @@ function viewUtil(){
       <p class="hint">Basahin ang bawat metro at isulat ang <b>buong numero</b> na nakikita mo.${kul?' <b>Hindi ka makakapag-TIME OUT</b> hangga\'t wala ito.':''}</p>
       ${(()=>{ const U2=utilUlit[sh]; const ids=(U2&&U2.ids)||[];
         return M.map(m=>{ const ulit=ids.includes(m.id);
-          return `<label>${esc(m.name)}${ulit?' <b style="color:var(--bad)">— basahin ULIT</b>':''}</label><input type="number" inputmode="decimal" step="any" data-umt="${sh}|${esc(m.id)}" value="${esc(utilDraft[sh+'|'+m.id]||'')}" ${ulit?'style="border:2px solid var(--bad)"':''}>${ulit&&U2.foto[m.id]?'<p class="hint">📷 May litrato na ng metrong ito.</p>':''}`; }).join(''); })()}
-      ${(utilUlit[sh]&&utilUlit[sh].ids.length)?`<div class="card" style="border:2px solid var(--warn, #E65100); margin-top:8px;">
+          return `<label>${esc(m.name)}${ulit?(U2.tanggi?' <b style="color:var(--bad)">— ❌ MALI, kunan ng litrato</b>':' <b style="color:var(--bad)">— basahin ULIT</b>'):''}</label><input type="number" inputmode="decimal" step="any" data-umt="${sh}|${esc(m.id)}" value="${esc(utilDraft[sh+'|'+m.id]||'')}" ${ulit?'style="border:2px solid var(--bad)"':''}>${ulit&&U2.foto[m.id]?'<p class="hint">📷 May litrato na ng metrong ito.</p>':''}`; }).join(''); })()}
+      ${(utilUlit[sh]&&utilUlit[sh].ids.length&&utilUlit[sh].tanggi)?`<div class="card" style="border:2px solid var(--harang, #C62828); margin-top:8px;">
+        <p class="hint"><b>❌ MALI ANG BASA — TINANGGIHAN.</b> Paurong ng 5 o higit pa ang isinulat (hindi umuurong ang metro).
+        <b>Kunan ng litrato ang metro</b> (${utilUlit[sh].ids.map(id=>{ const mm=M.find(x=>x.id===id)||{}; return esc(mm.name||'')+(utilUlit[sh].foto[id]?' ✓':''); }).join(', ')}), tapos pindutin ang 💾. Si Manager ang maglalagay ng tamang basa.</p>
+      </div>`:(utilUlit[sh]&&utilUlit[sh].ids.length)?`<div class="card" style="border:2px solid var(--warn, #E65100); margin-top:8px;">
         <p class="hint"><b>May basang kakaiba.</b> Puntahan ang metro, basahin ULIT, at i-type ulit ang numero sa may pulang kahon.
         Kapag pareho pa rin ang basa, <b>kukunan mo ng litrato ang metro</b> bago ma-save.</p>
       </div>`:''}
@@ -3648,6 +3651,14 @@ function bind(){
       toast(r.may_isyu?'✓ Naitala. May basang HAWAK muna — susuriin ng Manager.':'✓ Naitala ang basa.', 6000);
       M.forEach(m=>delete utilDraft[sh+'|'+m.id]); delete utilUlit[sh];
       utilState=null; await loadUtil(); loadShiftMe();
+    } else if(r && r.code==='ulitin' && r.litrato_agad){
+      // L465 — paurong ng ≥5: tinanggihan agad. Walang "basahin ulit" — litrato ng metro, tapos si Manager ang maglalagay ng tama.
+      b.disabled=false;
+      const ids=Array.isArray(r.ids)?r.ids:[]; const una={}; ids.forEach(id=>{ una[id]=readings[id]; });
+      utilUlit[sh]={ids, una, foto:{}, tanggi:true};
+      toast('❌ '+r.reason, 9000); render();
+      const id0=ids[0]; const mm=M.find(x=>x.id===id0)||{};
+      if(id0) camOpen('util|'+sh+'|'+id0, 'Litrato ng metro: '+(mm.name||''), 'util');
     } else if(r && r.code==='ulitin'){
       b.disabled=false;
       const prev=utilUlit[sh]||{ids:[],una:{},foto:{}};
