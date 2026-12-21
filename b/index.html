@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <meta name="theme-color" content="#1b3a2f">
 <title>Palaruan Branch</title>
-<!-- APP_VERSION_MARK: v2026.12.21-L465 -->
+<!-- APP_VERSION_MARK: v2026.12.21-L472 -->
 <!--
   PALARUAN BRANCH APP — isang file, lahat ng branch.
 
@@ -161,7 +161,7 @@ function petsaAyusinDom(root){
   }catch(e){ console.error('petsa fmt',e); }
 })();
 
-const APP_VERSION = 'v2026.12.21-L465';
+const APP_VERSION = 'v2026.12.21-L472';
 
 const LS = {
   get(k, d){ try{ const v=localStorage.getItem('blv_'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
@@ -305,7 +305,7 @@ let xRcvDraft      = {};
 // nakikita ay PINAGSAMA: ang galing sa server, at ang nasa pila pa.
 let logRows        = null;                  // galing sa server
 let logAbot        = null;                  // abot sa susunod na shift, hindi pa nabasa
-let logDraft       = {kind:'', body:'', abot:false, tell:false};
+let logDraft       = {kind:'', body:'', abot:false, tell:false, photos:[]};   // L467 — + litrato (hanggang 3)
 let logOpen        = false;                 // bukas ba ang form?
 // CHECKLIST. Opening, closing, at ang dalahin na kagamitan.
 let ckRows         = null;                  // task + sagot ngayong araw
@@ -1269,6 +1269,8 @@ function xSum(){
   }).join(', ')+'</p>';
 }
 function xStatus(st, kind){
+  if(kind==='kuha') return st==='received' ? '<span class="pill ok">naaprubahan</span>'
+    : st==='rejected' ? '<span class="pill bad">tinanggihan</span>' : '<span class="pill warn">hintay kay Manager</span>';
   if(kind==='req') return st==='sent' ? '<span class="pill ok">naipadala</span>'
     : st==='declined' ? '<span class="pill bad">hindi ibibigay</span>' : '<span class="pill warn">hintay</span>';
   return st==='received' ? '<span class="pill ok">natanggap</span>'
@@ -1277,26 +1279,27 @@ function xStatus(st, kind){
 }
 function viewXfer(kind){
   const X=xferData;
-  const title = kind==='req' ? '🙋 Humingi ng stock sa Tinago' : '🔁 Ipadala sa ibang tindahan';
+  // L472 — 'kuha': si staff mismo ang kumuha sa Tinago; itinatala niya, si Manager ang mag-aapruba.
+  const title = kind==='req' ? '🙋 Humingi ng stock sa Tinago' : kind==='kuha' ? '📥 Kinuha ko sa Tinago (tanggap na)' : '🔁 Ipadala sa ibang tindahan';
   if(!X) return `<div class="card"><h2>${title}</h2><p class="hint">Kinukuha ang listahan…</p>
     <div class="sp"></div><button class="ghost" id="x-back">Bumalik</button></div>`;
-  const naka = queue.filter(q=>q.kind===kind).length;
+  const naka = queue.filter(q=>q.kind===(kind==='kuha'?'req':kind) && (kind!=='req' || !(q.payload&&q.payload.kuha)) && (kind!=='kuha' || (q.payload&&q.payload.kuha))).length;
   const dest = kind==='xfer' ? `<label>Saan ipapadala?</label>
       <div style="display:flex; flex-wrap:wrap; gap:6px">${(X.stores||[]).map(t=>`<button class="sm ${xTo===t.id?'':'ghost'}" data-xto="${esc(t.id)}">${esc(t.name)}</button>`).join('')}</div>
       <p class="hint" style="margin-top:6px">${xTo==='siquijor'
         ? 'Sa <b>Tinago</b>: mababawas agad sa hawak namin. Si Manager ang tatanggap at bibilang doon.'
         : xTo ? 'Sa ibang branch: <b>wala pang gagalaw</b> hangga\'t hindi sinusuri ni Manager at inaaprubahan ni Owner.' : ''}</p>` : '';
-  const hist = kind==='req' ? (X.requests||[]) : (X.xfers||[]).filter(x=>x.from===X.store);
+  const hist = kind==='req' ? (X.requests||[]) : kind==='kuha' ? (X.kuha||[]) : (X.xfers||[]).filter(x=>x.from===X.store);
   return `<div class="card"><h2>${title}</h2>
     ${naka?`<p class="hint"><b>${naka}</b> ang naghihintay ng signal para maipadala.</p>`:''}
     ${dest}
-    <p class="hint">${kind==='req'?'Hanapin ang kailangan at ilagay ang dami.':'Hanapin ang ipapadala at ilagay ang <b>totoong dami</b> na ipapadala — kahit wala sa listahan ng hawak ninyo.'}</p>
+    <p class="hint">${kind==='kuha'?'Ilagay ang <b>totoong dami</b> na kinuha mo sa Tinago at dala mo na. <b>Hindi pa ito papasok sa stock</b> hangga\'t hindi inaaprubahan ni Manager.':kind==='req'?'Hanapin ang kailangan at ilagay ang dami.':'Hanapin ang ipapadala at ilagay ang <b>totoong dami</b> na ipapadala — kahit wala sa listahan ng hawak ninyo.'}</p>
     <input id="x-q" placeholder="🔍 Hanapin ang sangkap" value="${esc(xQ)}" autocomplete="off">
     <div id="x-res">${xResults(kind)}</div>
     <div id="x-sum">${xSum()}</div>
     <input id="x-note" placeholder="Tala (opsyonal)" value="${esc(xNote)}" autocomplete="off">
     <div class="sp"></div>
-    <button id="x-save">${kind==='req'?'Ipadala ang hiling':'Ipadala'}</button>
+    <button id="x-save">${kind==='req'?'Ipadala ang hiling':kind==='kuha'?'Itala — ipa-apruba kay Manager':'Ipadala'}</button>
     <div class="sp"></div>
     <button class="ghost" id="x-back">Bumalik</button>
   </div>
@@ -1311,7 +1314,7 @@ function viewXfer(kind){
 function viewCarry(){
   const st = dayState || {};
   if(carryMode==='dlv' || carryMode==='proc') return viewRecv(carryMode);
-  if(carryMode==='req' || carryMode==='xfer') return viewXfer(carryMode);
+  if(carryMode==='req' || carryMode==='xfer' || carryMode==='kuha') return viewXfer(carryMode);
   if(carryMode && carryMode.startsWith('xrcv:')){
     const x = xferPapasok().find(z=>z.id===carryMode.slice(5));
     if(!x){ carryMode=null; return viewCarry(); }
@@ -1458,6 +1461,8 @@ function viewCarry(){
     <button class="ghost" id="cr-proc">🔪 Proseso ng stock</button>
     <div class="sp"></div>
     <button class="ghost" id="cr-req">🙋 Humingi ng stock sa Tinago</button>
+    <div class="sp"></div>
+    <button class="ghost" id="cr-kuha">📥 Kinuha ko sa Tinago (tanggap na)</button>
     <div class="sp"></div>
     <button class="ghost" id="cr-xfer">🔁 Ipadala sa ibang tindahan</button>
     <p class="hint" style="margin-top:10px">Ang <b>nagamit</b> ay ang dumating bawas ang naibalik.
@@ -1980,6 +1985,10 @@ async function camShoot(){
       camBusy=false;
       return;
     }
+    if(layon==='log'){   // L467 — Owner: "sa tala > logbook bakit hindi pwedeng magsend ng picture? Dapat meron."
+      logDraft.photos=(logDraft.photos||[]); if(logDraft.photos.length<3) logDraft.photos.push(b64);
+      toast('📷 Kuha na.', 2500); render(); camBusy=false; return;
+    }
     if(layon==='reject'){   // L449 — litrato ng reject (kailangan)
       rejB.photo=b64; rejB.lat=lugar.lat; rejB.lng=lugar.lng;
       toast('📷 Kuha na.', 2500); render(); camBusy=false; return;
@@ -2189,7 +2198,7 @@ function logQueued(){
     by_name: q.payload.by_name, petsa: q.payload.business_date,
     for_next_shift: !!q.payload.for_next_shift,
     tell_owner: !!q.payload.tell_owner,
-    kailan: 'hindi pa naipadala', hintay: true
+    kailan: 'hindi pa naipadala', hintay: true, litrato: (q.payload.photos||[]).length
   }));
 }
 function viewTala(){
@@ -2597,6 +2606,10 @@ function viewLogbook(){
       <label>Ano ang nangyari?</label>
       <textarea id="lg-body" rows="4" placeholder="Hal.: May sulat galing sa barangay, tungkol sa permit. Nasa ibabaw ng printer.">${esc(logDraft.body)}</textarea>
       <div class="sp"></div>
+      ${(logDraft.photos||[]).length?`<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">${logDraft.photos.map((ph,i)=>`<span style="position:relative">
+        <img src="${ph}" style="width:72px;height:72px;object-fit:cover;border-radius:6px;border:1px solid #ccc">
+        <button class="ghost sm" data-lgfotodel="${i}" style="position:absolute;top:-6px;right:-6px;padding:0 6px;min-height:0">✕</button></span>`).join('')}</div>`:''}
+      ${(logDraft.photos||[]).length<3?`<button class="ghost" id="lg-foto">📷 Kunan ng litrato${(logDraft.photos||[]).length?' (isa pa)':''}</button><div class="sp"></div>`:''}
       <label class="line" style="cursor:pointer">
         <span>💬 Para sa susunod na shift<br><span class="hint">Lalabas sa itaas nila hangga't hindi nila sinabing nabasa na.</span></span>
         <input type="checkbox" id="lg-abot" ${logDraft.abot?'checked':''}>
@@ -2625,6 +2638,7 @@ function viewLogbook(){
         <b>${esc(logKindLabel(r.kind))}</b>${r.voided?' <span class="pill bad">pinawalang-bisa</span>':''}
         <div style="margin:3px 0">${esc(r.body)}</div>
         <span class="hint">${esc(r.by_name||'?')} · ${esc(r.kailan||r.petsa||'')}
+          ${(r.litrato||(r.photos||[]).length)?' · 📷 '+(r.litrato||(r.photos||[]).length):''}
           ${r.hintay?' · <b>⏳ nasa pila pa</b>':''}
           ${r.for_next_shift ? (r.read_by
               ? ' · ✓ nabasa ni '+esc(r.read_by)+(r.nabasa_kailan?' ('+esc(r.nabasa_kailan)+')':'')
@@ -3314,6 +3328,7 @@ function bind(){
     call('xfer_list',{}).then(x=>{ if(x&&x.ok){ xferData=x; if(carryMode===k) render(); }
       else toast((x&&x.reason)||'Hindi makuha ang listahan. Kailangan ng signal.', 4500); }); };
   on('cr-req', ()=>xGo('req'));
+  on('cr-kuha', ()=>xGo('kuha'));   // L472
   on('cr-xfer', ()=>xGo('xfer'));
   on('x-back', ()=>{ carryMode=null; xCart={}; xQ=''; xNote=''; render(); });
   document.querySelectorAll('[data-xto]').forEach(b=>b.addEventListener('click',()=>{ xTo=b.dataset.xto; render(); }));
@@ -3339,10 +3354,11 @@ function bind(){
       if(!xTo){ toast('Saan ipapadala? Pumili muna.'); return; }
     }
     const toName=((X.stores||[]).find(t=>t.id===xTo)||{}).name||'';
-    if(!confirm((kind==='req'?'Ipadala ang hiling sa Tinago?':'Ipadala sa '+toName+'?')+'\n\n'
+    if(!confirm((kind==='req'?'Ipadala ang hiling sa Tinago?':kind==='kuha'?'Itala ang kinuha mo sa Tinago? (si Manager ang mag-aapruba)':'Ipadala sa '+toName+'?')+'\n\n'
       +L.slice(0,15).map(l=>'• '+nm(l.ingredient_id)+': '+l.qty).join('\n')+(L.length>15?'\n… at '+(L.length-15)+' pa.':''))) return;
-    const id=(kind==='req'?'brq_':'bxf_')+uid();
-    enqueue(kind, kind==='req' ? {id, lines:L, note:xNote.trim()} : {id, to:xTo, lines:L, note:xNote.trim()});
+    const id=(kind==='req'?'brq_':kind==='kuha'?'bkh_':'bxf_')+uid();
+    if(kind==='kuha') enqueue('req', {id, kuha:true, lines:L, note:xNote.trim()});   // L472 — dumadaan sa req_put
+    else enqueue(kind, kind==='req' ? {id, lines:L, note:xNote.trim()} : {id, to:xTo, lines:L, note:xNote.trim()});
     xCart={}; xQ=''; xNote=''; render();
     toast('✓ Naitala. Ipinapadala…');
     syncQueue(true).then(()=>call('xfer_list',{})).then(x=>{ if(x&&x.ok){ xferData=x; if(carryMode===kind) render(); } });
@@ -3819,7 +3835,11 @@ function bind(){
 
   // --- LOGBOOK ---
   on('lg-new',    ()=>{ logOpen=true;  render(); });
-  on('lg-cancel', ()=>{ logOpen=false; logDraft={kind:'',body:'',abot:false,tell:false}; render(); });
+  on('lg-cancel', ()=>{ logOpen=false; logDraft={kind:'',body:'',abot:false,tell:false,photos:[]}; render(); });
+  const lgTabi=()=>{ const t=document.getElementById('lg-body'); if(t) logDraft.body=t.value;
+    const a=document.getElementById('lg-abot'); if(a) logDraft.abot=a.checked; const o=document.getElementById('lg-tell'); if(o) logDraft.tell=o.checked; };
+  on('lg-foto', ()=>{ lgTabi(); camOpen('log','Litrato para sa logbook','log'); });   // L467 — camera lang, walang gallery
+  document.querySelectorAll('[data-lgfotodel]').forEach(b=>b.addEventListener('click',()=>{ lgTabi(); logDraft.photos.splice(Number(b.dataset.lgfotodel),1); render(); }));
   document.querySelectorAll('[data-logkind]').forEach(b=>b.addEventListener('click',()=>{
     // Itago muna ang nasulat bago magpinta ulit, kundi mawawala ang tinipa.
     const t=document.getElementById('lg-body'); if(t) logDraft.body=t.value;
@@ -3842,14 +3862,15 @@ function bind(){
     if(!confirm('Itala ito?\n\n'+logKindLabel(logDraft.kind)+'\n'+body
       +(abot?'\n\n💬 Lalabas sa susunod na shift.':'')
       +(tell?'\n📣 Ipaaalam agad sa Owner.':'')
+      +((logDraft.photos||[]).length?'\n📷 '+logDraft.photos.length+' litrato':'')
       +'\n\nPagkatapos nito, HINDI na ito mababago o mabubura.')) return;
     enqueue('log', {
       id:'lg_'+uid(), kind:logDraft.kind, body:body,
-      for_next_shift:abot, tell_owner:tell,
+      for_next_shift:abot, tell_owner:tell, photos:(logDraft.photos||[]).slice(0,3),
       by_name:(session&&session.staff_name)||null,
       business_date:businessDate(), at_ts:new Date().toISOString()
     });
-    logOpen=false; logDraft={kind:'',body:'',abot:false,tell:false};
+    logOpen=false; logDraft={kind:'',body:'',abot:false,tell:false,photos:[]};
     render();
     toast(navigator.onLine?'✓ Naitala.':'✓ Naitala. Ipapadala kapag may signal.');
     if(navigator.onLine) syncQueue(true).then(()=>loadLog());
