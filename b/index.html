@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <meta name="theme-color" content="#1b3a2f">
 <title>Palaruan Branch</title>
-<!-- APP_VERSION_MARK: v2026.12.22-L479 -->
+<!-- APP_VERSION_MARK: v2026.12.22-L483 -->
 <!--
   PALARUAN BRANCH APP — isang file, lahat ng branch.
 
@@ -161,7 +161,7 @@ function petsaAyusinDom(root){
   }catch(e){ console.error('petsa fmt',e); }
 })();
 
-const APP_VERSION = 'v2026.12.22-L479';
+const APP_VERSION = 'v2026.12.22-L483';
 
 const LS = {
   get(k, d){ try{ const v=localStorage.getItem('blv_'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
@@ -2435,9 +2435,15 @@ function viewMaint(){
     const parating = !t.harang_na && !t.tapos;   // L375 — pwedeng maaga, hindi pa due
     // L391 — Owner (Dis 11): may ORAS at hindi "pwedeng maaga" → sa araw ng due, simula sa oras lang.
     const oras = maintOrasNorm(t.time);
-    const maagaPa = !t.tapos && !t.pwede_maaga && t.harang_na && lampas===0 && !!oras && maintOrasNgayon()<oras;
-    const pwedeGawin = dutyNa && !maagaPa;
+    // L483 — Owner: may oras → sa araw ng due lang, ±1 oras. Lampas → HINDI NAGAWA (+ CARE).
+    const bintana = t.mula && t.hanggang ? esc(t.mula)+'–'+esc(t.hanggang) : '';
+    const lampasOras = !t.tapos && !!t.lampas_oras;
+    const maagaPa = !t.tapos && !lampasOras && (bintana ? (t.harang_na && maintOrasNgayon()<t.mula)
+                    : (!t.pwede_maaga && t.harang_na && lampas===0 && !!oras && maintOrasNgayon()<oras));
+    const pwedeGawin = dutyNa && !maagaPa && !lampasOras;
     const st = t.tapos ? `<span class="pill ok">✓ Tapos${t.tapos_ni?' — '+esc(t.tapos_ni):''}</span>`
+      : lampasOras ? `<span class="pill bad">❌ HINDI NAGAWA — lampas na ang oras (${bintana})</span>`
+      : (maagaPa && bintana) ? `<span class="pill">⏰ Hindi pa oras — ${bintana} lang</span>`
       : maagaPa ? `<span class="pill">⏰ Hindi pa oras — simula ${esc(oras)}</span>`
       : parating ? `<span class="pill">Pwede nang gawin — due ${esc(t.due||'')}${Number(t.araw_pa)>0?' ('+Number(t.araw_pa)+' araw pa)':''}</span>`
       : t.naipaliban ? `<span class="pill">Ipinagpaliban hanggang ${esc(pal&&pal.until||'')}</span>`
@@ -2450,12 +2456,12 @@ function viewMaint(){
         ${(t.tapos||!pwedeGawin)?'':`<button class="ghost" style="width:auto;padding:6px 10px" data-mstep="${esc(t.id)}" data-mstepid="${esc(x.id)}" data-mtext="${esc((t.name||'')+' — '+(x.desc||''))}">📷 ${x.done?'Ulitin':'Kunan'}</button>`}</div>`;
     }).join('');
     const tapusin = (!t.tapos && !steps.length && pwedeGawin) ? `<div class="sp"></div><button data-mtapos="${esc(t.id)}">✅ Tapos na</button>` : '';
-    const paliban = (!t.tapos && !parating && !t.naipaliban && !(pal && pal.status==='pending'))
+    const paliban = (!t.tapos && !lampasOras && !parating && !t.naipaliban && !(pal && pal.status==='pending'))
       ? `<div class="sp"></div><button class="ghost" data-mpal="${esc(t.id)}">⏭ Hindi magagawa — humiling na ipagpaliban</button>` : '';
     const tinanggihan = (pal && pal.status==='rejected' && !t.tapos) ? `<p class="hint" style="color:var(--bad)">Tinanggihan ni Owner ang paliban${pal.note?': '+esc(pal.note):''}. Gawin na.</p>` : '';
     return `<div class="card" ${(!t.tapos&&harangIds.has(t.id))?'style="border:2px solid var(--harang, #C62828);"':''}>
       <h2 style="margin-top:0">🔧 ${esc(t.name||'')}</h2>
-      <p class="hint">Due: ${esc(t.due||'')}${t.time?' · ⏰ '+esc(t.time):''}${lampas>0?' · <b style="color:var(--bad)">lampas '+lampas+' araw</b>':''}${t.pwede_maaga?' · pwedeng gawin bago ang due date':' · sa mismong araw ng due'}</p>
+      <p class="hint">Due: ${esc(t.due||'')}${bintana?' · ⏰ <b>'+bintana+' LANG</b>':(t.time?' · ⏰ '+esc(t.time):'')}${lampas>0?' · <b style="color:var(--bad)">lampas '+lampas+' araw</b>':''}${t.pwede_maaga?' · pwedeng gawin bago ang due date':' · sa mismong araw ng due'}</p>
       ${st}${tinanggihan}
       ${stepHtml?'<div class="sp"></div>'+stepHtml:''}
       ${tapusin}${paliban}
@@ -2697,7 +2703,7 @@ function abisoItems(){
   if(n(sm.util)) L.push({ic:'⚡',t:'Basahin ang metro — '+sm.util.map(x=>x==='opening'?'Pagbukas':'Pagsara').join(' at '),go:'util',pula:true});
   const hg=(typeof utilState!=='undefined'&&utilState&&Array.isArray(utilState.hingi))?utilState.hingi:[];   // L422
   if(hg.length) L.push({ic:'📷',t:'Humingi ng litrato ng metro si '+esc(hg[0].ni||'Manager')+': '+hg.map(x=>esc(x.metro||'')).join(', '),go:'util',pula:true});
-  if(n(sm.maint)) L.push({ic:'🔧',t:'Maintenance ngayong araw: '+sm.maint.map(x=>esc(x.name)).join(', '),go:'maint',pula:true});
+  if(n(sm.maint)) L.push({ic:'🔧',t:'Maintenance ngayong araw: '+sm.maint.map(x=>esc(x.name)+(x.mula?' (<b>'+esc(x.mula)+'–'+esc(x.hanggang)+' LANG</b> — lampas: HINDI NAGAWA + CARE)':'')).join(', '),go:'maint',pula:true});   // L483
   if(n(sm.maintParating)) L.push({ic:'🔧',t:'Paparating na maintenance: '+sm.maintParating.map(x=>esc(x.name)+' ('+esc(x.due||'')+')').join(', '),go:'maint',pula:false});
   if(n(sm.care)) L.push({ic:'📋',t:'May CARE kang sasagutin ('+sm.care.length+')',go:'care',pula:true});
   if(n(sm.padalaLampas)) L.push({ic:'📦',t:sm.padalaLampas.length+' padala — lampas 2 araw, tanggapin o tanggihan',go:'dala',pula:true});
