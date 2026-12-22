@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <meta name="theme-color" content="#1b3a2f">
 <title>Palaruan Branch</title>
-<!-- APP_VERSION_MARK: v2026.12.21-L472 -->
+<!-- APP_VERSION_MARK: v2026.12.22-L479 -->
 <!--
   PALARUAN BRANCH APP — isang file, lahat ng branch.
 
@@ -161,7 +161,7 @@ function petsaAyusinDom(root){
   }catch(e){ console.error('petsa fmt',e); }
 })();
 
-const APP_VERSION = 'v2026.12.21-L472';
+const APP_VERSION = 'v2026.12.22-L479';
 
 const LS = {
   get(k, d){ try{ const v=localStorage.getItem('blv_'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
@@ -1121,6 +1121,7 @@ function viewCashItems(){
     <select id="ci-kind">
       <option value="expense">Gastos (may lumabas na pera)</option>
       <option value="cash_in">Dagdag na cash (may pumasok na pera)</option>
+      <option value="sukli">🪙 Sukli na hindi kinuha ng customer</option>
     </select>
     <div id="ci-cat-wrap">
       <label>Anong uri ng gastos</label>
@@ -1129,8 +1130,12 @@ function viewCashItems(){
         ${GASTOS_CATS.map(c=>`<option value="${c[0]}">${esc(c[1])}</option>`).join('')}
       </select>
     </div>
-    <label>Para saan</label>
+    <label id="ci-desc-lbl">Para saan</label>
     <input id="ci-desc" placeholder="hal. yelo, load, panukli" autocomplete="off">
+    <div id="ci-oras-wrap" style="display:none">
+      <label>Kung hindi maalala ang resibo #: mga anong oras?</label>
+      <input id="ci-oras" placeholder="hal. mga 7:30 PM" autocomplete="off">
+    </div>
     <div id="ci-vendor-wrap">
       <label>Saan binili / kanino galing</label>
       <input id="ci-vendor" placeholder="hal. tindahan sa kanto" autocomplete="off">
@@ -1716,6 +1721,16 @@ function render(){
     if(v && camStream){ v.srcObject=camStream; v.play().catch(()=>{}); }
     return;
   }
+  // L479 — Owner: may schedule ngayong araw → TIME IN muna bago magamit ang app.
+  if(shiftMe && !shiftMe.in && shiftMe.sched && shiftMe.sched.may){
+    nav.style.display='none';
+    app.innerHTML = viewShiftBar()
+      + `<div class="card"><p class="hint" style="margin:0">May schedule ka ngayong araw (<b>${esc(String(shiftMe.sched.shift||'').replace(/\/+$/,''))}</b>).
+         Mag-<b>TIME IN</b> muna bago gamitin ang app.</p></div>
+         <div class="card"><button class="warn" id="mr-out">Mag-logout</button></div>`;
+    bind(); updateBar(); return;
+  }
+  if(shiftMe===null && session && navigator.onLine && !window.__shiftUna){ window.__shiftUna=true; setTimeout(()=>{ loadShiftMe().finally(()=>{ window.__shiftUna=false; }); },0); }
   nav.style.display='flex';
   const careN = careBilang() + memoHindiPa().length;   // L355, L441 memo
   if(memoList===null && session && navigator.onLine){ memoList=false; setTimeout(loadMemo,0); }
@@ -2120,6 +2135,7 @@ async function loadShiftMe(){
                             maintParating:Array.isArray(r.maint_paparating)?r.maint_paparating:[],   // L375
                             util:Array.isArray(r.util_kulang)?r.util_kulang:[],   // L376
                             closing:Array.isArray(r.closing_kulang)?r.closing_kulang:[],   // L391
+                            sched:r.sched||null,   // L479
                             pwedeBukas:r.pwede_bukas===true, bukasNa:r.bukas_na===true};   // L360
                  // L355c — itala na NAKITA niya (ito ang simula ng bilang ng araw).
                  if(shiftMe.care.length && careList===null) setTimeout(loadCare,0);
@@ -3105,7 +3121,12 @@ function bind(){
   // --- POS ---
   const ciKind=document.getElementById('ci-kind');
   const ciToggle=()=>{
-    const isExp=(ciKind&&ciKind.value)!=='cash_in';
+    const isExp=(ciKind&&ciKind.value)==='expense';
+    // L476 — 🪙 sukli na hindi kinuha: resibo # ang hinihingi
+    const sk=(ciKind&&ciKind.value)==='sukli', lb=document.getElementById('ci-desc-lbl'), di=document.getElementById('ci-desc');
+    if(lb) lb.textContent = sk ? 'Resibo / order # na hindi kinuha ang sukli' : 'Para saan';
+    if(di) di.placeholder = sk ? 'hal. 123' : 'hal. yelo, load, panukli';
+    const ow=document.getElementById('ci-oras-wrap'); if(ow) ow.style.display = sk ? 'block' : 'none';   // L477
     const v=document.getElementById('ci-vendor-wrap');
     const s=document.getElementById('ci-source-wrap');
     if(v) v.style.display = isExp ? 'block' : 'none';
@@ -3116,8 +3137,12 @@ function bind(){
   };
   if(ciKind){ ciKind.addEventListener('change', ciToggle); ciToggle(); }
   on('ci-go', async()=>{
-    const kind=(document.getElementById('ci-kind')||{}).value||'expense';
-    const desc=((document.getElementById('ci-desc')||{}).value||'').trim();
+    const kind0=(document.getElementById('ci-kind')||{}).value||'expense';
+    const sukli=kind0==='sukli', kind=sukli?'cash_in':kind0;
+    const desc0=((document.getElementById('ci-desc')||{}).value||'').trim();
+    const oras0=((document.getElementById('ci-oras')||{}).value||'').trim();   // L477
+    const desc= sukli ? ('Sukli na hindi kinuha · '+(desc0?'resibo #'+desc0:'⚠️ walang resibo # · '+oras0)) : desc0;
+    if(sukli && !desc0 && !oras0){ toast('Ilagay ang resibo # — o kung hindi maalala, ang tantyang oras.'); return; }
     const vend=((document.getElementById('ci-vendor')||{}).value||'').trim();
     const amt =Number(((document.getElementById('ci-amount')||{}).value||'').trim());
     const src =(document.getElementById('ci-source')||{}).value||'drawer';
@@ -3143,10 +3168,10 @@ function bind(){
     // Walang iniingatan ang confirm na ito: NAIPIPILA ang gastos at
     // hindi nawawala, at ang Owner ang nagdedesisyon. Harang lang siya.
     enqueue('item', { id:'ci_'+uid(), kind, description:desc, vendor:vend||null,
-      amount:amt, source:src, category:(kind==='expense'?cat:null),
+      amount:amt, source:src, category:(kind==='expense'?cat:(sukli?'sukli':null)),
       by_name:(session&&session.staff_name)||null,
       business_date:businessDate(), at_ts:new Date().toISOString() });
-    ['ci-desc','ci-vendor','ci-amount'].forEach(id=>{ const e=document.getElementById(id); if(e) e.value=''; });
+    ['ci-desc','ci-oras','ci-vendor','ci-amount'].forEach(id=>{ const e=document.getElementById(id); if(e) e.value=''; });
     const ce=document.getElementById('ci-cat'); if(ce) ce.value='';
     toast(kind==='expense' ? '✓ Naitala. Hintay sa approval ni Owner.' : '✓ Naitala.');
     syncQueue(true);
