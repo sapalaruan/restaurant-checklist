@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <meta name="theme-color" content="#1b3a2f">
 <title>Palaruan Branch</title>
-<!-- APP_VERSION_MARK: v2026.12.22-L483 -->
+<!-- APP_VERSION_MARK: v2026.12.24-L505 -->
 <!--
   PALARUAN BRANCH APP — isang file, lahat ng branch.
 
@@ -161,7 +161,7 @@ function petsaAyusinDom(root){
   }catch(e){ console.error('petsa fmt',e); }
 })();
 
-const APP_VERSION = 'v2026.12.22-L483';
+const APP_VERSION = 'v2026.12.24-L505';
 
 const LS = {
   get(k, d){ try{ const v=localStorage.getItem('blv_'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
@@ -218,6 +218,7 @@ const GASTOS_CATS = [
   ['pwesto',  'PWESTO at PERMIT'],
   ['padala',  'PADALA at SAKAY'],
   ['kumpuni', 'KUMPUNI'],
+  ['insentibo','INCENTIVE'],   // L505 — paunang aprubado ng Owner; si Gina ang huling aapruba
   ['iba',     'IBA PA']
 ];
 // L291 — ANG BANTAY SA PINIGIL NA DIALOG. Pareho ng nasa main app.
